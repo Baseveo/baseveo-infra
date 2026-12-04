@@ -14,6 +14,7 @@ baseveo/
   baseveo-rest/
   baseveo-realtime/
   baseveo-storage/
+  baseveo-go/        # seulement pour mettre à jour les dépendances des services
 ```
 
 ## Lancer la pile
@@ -43,7 +44,7 @@ CREATE TABLE todos (
     title text NOT NULL
 );
 ALTER TABLE todos ENABLE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT ON todos TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON todos TO authenticated;
 CREATE POLICY own_todos ON todos USING (owner = baseveo.user_id()) WITH CHECK (owner = baseveo.user_id());
 SQL
 ```
@@ -59,6 +60,14 @@ curl -s 'localhost:8000/rest/v1/todos?select=title' -H "apikey: $ANON_KEY" -H "A
 ```
 
 Un autre utilisateur lit `[]`, un appel avec la seule clé anon reçoit 403, et un appel avec `SERVICE_ROLE_KEY` voit toutes les lignes.
+
+Fichiers : buckets créés avec la clé `service_role`, droits sur les fichiers par politiques sur `storage.objects` (exemples dans `baseveo-storage/README.md`).
+
+```bash
+curl -s localhost:8000/storage/v1/bucket -H "apikey: $SERVICE_ROLE_KEY" -d '{"id":"logos","public":true}'
+curl -s localhost:8000/storage/v1/object/logos/logo.svg -H "apikey: $SERVICE_ROLE_KEY" -H 'Content-Type: image/svg+xml' --data-binary @logo.svg
+curl -s localhost:8000/storage/v1/public/logos/logo.svg   # sans clé : bucket public
+```
 
 ## Arrêter
 

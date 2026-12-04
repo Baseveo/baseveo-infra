@@ -68,6 +68,9 @@ services:
     build: ../../baseveo-storage
     environment:
       PORT: "8004"
+      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      STORAGE_PATH: /data
+      MAX_FILE_SIZE: ${MAX_FILE_SIZE:-52428800}
     volumes:
       - storage-data:/data
     depends_on:

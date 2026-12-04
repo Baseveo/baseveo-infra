@@ -1,0 +1,73 @@
+# Full Baseforge stack for local development and small self-hosted installs.
+# Expects every service repository to be cloned next to baseforge-infra.
+name: baseforge
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: baseforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in compose/.env}
+      POSTGRES_DB: baseforge
+    # Logical replication feeds the realtime service.
+    command: ["postgres", "-c", "wal_level=logical"]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baseforge -d baseforge"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    build: ../../baseforge-gateway
+    environment:
+      PORT: "8000"
+    # Only the gateway is published: every client call goes through it.
+    ports:
+      - "8000:8000"
+    depends_on:
+      - auth
+      - rest
+      - realtime
+      - storage
+
+  auth:
+    build: ../../baseforge-auth
+    environment:
+      PORT: "8001"
+      DATABASE_URL: postgres://baseforge:${POSTGRES_PASSWORD}@postgres:5432/baseforge?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  rest:
+    build: ../../baseforge-rest
+    environment:
+      PORT: "8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  realtime:
+    build: ../../baseforge-realtime
+    environment:
+      PORT: "8003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  storage:
+    build: ../../baseforge-storage
+    environment:
+      PORT: "8004"
+    volumes:
+      - storage-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  storage-data:

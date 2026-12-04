@@ -50,6 +50,8 @@ services:
     build: ../../baseveo-rest
     environment:
       PORT: "8002"
+      # Superuser on first start: rest creates the anon, authenticated and service_role roles.
+      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy

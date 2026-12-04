@@ -1,19 +1,19 @@
-# baseforge-infra
+# baseveo-infra
 
-Déploiement de Baseforge : Docker Compose pour le développement local et l'auto-hébergement simple. Les charts Helm et le Terraform viendront ici aussi.
+Déploiement de Baseveo : Docker Compose pour le développement local et l'auto-hébergement simple. Les charts Helm et le Terraform viendront ici aussi.
 
 ## Prérequis
 
 Tous les repos de services clonés à côté de celui-ci :
 
 ```
-baseforge/
-  baseforge-infra/
-  baseforge-gateway/
-  baseforge-auth/
-  baseforge-rest/
-  baseforge-realtime/
-  baseforge-storage/
+baseveo/
+  baseveo-infra/
+  baseveo-gateway/
+  baseveo-auth/
+  baseveo-rest/
+  baseveo-realtime/
+  baseveo-storage/
 ```
 
 ## Lancer la pile

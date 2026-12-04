@@ -1,26 +1,26 @@
-# Full Baseforge stack for local development and small self-hosted installs.
-# Expects every service repository to be cloned next to baseforge-infra.
-name: baseforge
+# Full Baseveo stack for local development and small self-hosted installs.
+# Expects every service repository to be cloned next to baseveo-infra.
+name: baseveo
 
 services:
   postgres:
     image: postgres:18
     environment:
-      POSTGRES_USER: baseforge
+      POSTGRES_USER: baseveo
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in compose/.env}
-      POSTGRES_DB: baseforge
+      POSTGRES_DB: baseveo
     # Logical replication feeds the realtime service.
     command: ["postgres", "-c", "wal_level=logical"]
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U baseforge -d baseforge"]
+      test: ["CMD-SHELL", "pg_isready -U baseveo -d baseveo"]
       interval: 5s
       timeout: 3s
       retries: 10
 
   gateway:
-    build: ../../baseforge-gateway
+    build: ../../baseveo-gateway
     environment:
       PORT: "8000"
     # Only the gateway is published: every client call goes through it.
@@ -33,17 +33,17 @@ services:
       - storage
 
   auth:
-    build: ../../baseforge-auth
+    build: ../../baseveo-auth
     environment:
       PORT: "8001"
-      DATABASE_URL: postgres://baseforge:${POSTGRES_PASSWORD}@postgres:5432/baseforge?sslmode=disable
+      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
     depends_on:
       postgres:
         condition: service_healthy
 
   rest:
-    build: ../../baseforge-rest
+    build: ../../baseveo-rest
     environment:
       PORT: "8002"
     depends_on:
@@ -51,7 +51,7 @@ services:
         condition: service_healthy
 
   realtime:
-    build: ../../baseforge-realtime
+    build: ../../baseveo-realtime
     environment:
       PORT: "8003"
     depends_on:
@@ -59,7 +59,7 @@ services:
         condition: service_healthy
 
   storage:
-    build: ../../baseforge-storage
+    build: ../../baseveo-storage
     environment:
       PORT: "8004"
     volumes:

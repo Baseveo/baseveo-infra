@@ -1,6 +1,6 @@
-# baseforge-infra
+# baseveo-infra
 
-Configuration de déploiement de Baseforge. Pas de code applicatif ici.
+Configuration de déploiement de Baseveo. Pas de code applicatif ici.
 
 ## Commandes
 

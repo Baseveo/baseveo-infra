@@ -60,6 +60,9 @@ services:
     build: ../../baseveo-realtime
     environment:
       PORT: "8003"
+      # The baseveo user is a superuser, so it may open replication connections.
+      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
     depends_on:
       postgres:
         condition: service_healthy

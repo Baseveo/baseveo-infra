@@ -23,6 +23,10 @@ services:
     build: ../../baseveo-gateway
     environment:
       PORT: "8000"
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
+      ANON_KEY: ${ANON_KEY:?set ANON_KEY in compose/.env}
+      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?set SERVICE_ROLE_KEY in compose/.env}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     # Only the gateway is published: every client call goes through it.
     ports:
       - "8000:8000"

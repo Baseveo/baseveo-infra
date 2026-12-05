@@ -5,6 +5,7 @@ Configuration de déploiement de Baseveo. Pas de code applicatif ici.
 ## Commandes
 
 - `docker compose -f compose/docker-compose.yml config --quiet` : valide la configuration (demande `compose/.env`, voir `compose/.env.example`)
+- CI (`.github/workflows/check.yml`, à chaque push sur `main` et pull request) : `docker compose config` avec `compose/.env.example`
 
 ## Conventions
 

@@ -14,6 +14,7 @@ baseveo/
   baseveo-rest/
   baseveo-realtime/
   baseveo-storage/
+  baseveo-meta/
   baseveo-go/        # seulement pour mettre à jour les dépendances des services
 ```
 

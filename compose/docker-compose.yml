@@ -35,6 +35,7 @@ services:
       - rest
       - realtime
       - storage
+      - meta
 
   auth:
     build: ../../baseveo-auth
@@ -76,6 +77,16 @@ services:
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-52428800}
     volumes:
       - storage-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  meta:
+    build: ../../baseveo-meta
+    environment:
+      PORT: "8005"
+      # Studio's SQL editor runs as this user: the service_role key gives full control of the database.
+      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy

@@ -11,5 +11,5 @@ Configuration de déploiement de Baseveo. Pas de code applicatif ici.
 
 - Un dossier par outil : `compose/`, puis `helm/` et `terraform/` quand ils arrivent.
 - Seul le gateway est exposé publiquement ; les autres services restent sur le réseau interne.
-- Ports internes fixes : gateway 8000, auth 8001, rest 8002, realtime 8003, storage 8004.
+- Ports internes fixes : gateway 8000, auth 8001, rest 8002, realtime 8003, storage 8004, meta 8005.
 - Aucun secret versionné : uniquement des `.env.example`.

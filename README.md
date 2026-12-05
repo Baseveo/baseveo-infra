@@ -1,6 +1,6 @@
 # baseveo-infra
 
-Déploiement de Baseveo : Docker Compose pour le développement local et l'auto-hébergement simple. Les charts Helm et le Terraform viendront ici aussi.
+Déploiement de Baseveo : Docker Compose pour l'auto-hébergement simple et le développement des services eux-mêmes. Pour développer une application, `baseveo start` (`baseveo-cli`) lance une pile par projet sans cloner les services. Les charts Helm et le Terraform viendront ici aussi.
 
 ## Prérequis
 
@@ -82,3 +82,7 @@ Les données restent dans les volumes `postgres-data` et `storage-data` ; `down 
 ```bash
 docker compose -f compose/docker-compose.yml config --quiet
 ```
+
+## Licence
+
+Apache-2.0, voir `LICENSE`. Contributions signées avec `git commit -s` (DCO), voir `baseveo-docs/CONTRIBUTING.md`.

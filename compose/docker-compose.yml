@@ -35,6 +35,13 @@ services:
       ANON_KEY: ${ANON_KEY:?set ANON_KEY in compose/.env}
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?set SERVICE_ROLE_KEY in compose/.env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      # One secret per service: the gateway sends each service its own, and a service only
+      # knows its own, so a compromised service cannot call another one.
+      AUTH_SERVICE_SECRET: ${AUTH_SERVICE_SECRET:?set AUTH_SERVICE_SECRET in compose/.env}
+      REST_SERVICE_SECRET: ${REST_SERVICE_SECRET:?set REST_SERVICE_SECRET in compose/.env}
+      REALTIME_SERVICE_SECRET: ${REALTIME_SERVICE_SECRET:?set REALTIME_SERVICE_SECRET in compose/.env}
+      STORAGE_SERVICE_SECRET: ${STORAGE_SERVICE_SECRET:?set STORAGE_SERVICE_SECRET in compose/.env}
+      META_SERVICE_SECRET: ${META_SERVICE_SECRET:?set META_SERVICE_SECRET in compose/.env}
     # Only the gateway is published: every client call goes through it.
     ports:
       - "8000:8000"
@@ -49,6 +56,8 @@ services:
     build: ../../baseveo-auth
     environment:
       PORT: "8001"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${AUTH_SERVICE_SECRET:?set AUTH_SERVICE_SECRET in compose/.env}
       # Owns the auth schema only.
       DATABASE_URL: postgres://baseveo_auth:${AUTH_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
@@ -60,6 +69,8 @@ services:
     build: ../../baseveo-rest
     environment:
       PORT: "8002"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${REST_SERVICE_SECRET:?set REST_SERVICE_SECRET in compose/.env}
       # Owner of the database and member of anon, authenticated and service_role, which
       # initdb/10-baseveo-users.sh creates.
       DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
@@ -71,6 +82,8 @@ services:
     build: ../../baseveo-realtime
     environment:
       PORT: "8003"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${REALTIME_SERVICE_SECRET:?set REALTIME_SERVICE_SECRET in compose/.env}
       # Acts as baseveo_api, with the REPLICATION attribute that baseveo_api does not have.
       DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
@@ -82,6 +95,8 @@ services:
     build: ../../baseveo-storage
     environment:
       PORT: "8004"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${STORAGE_SERVICE_SECRET:?set STORAGE_SERVICE_SECRET in compose/.env}
       DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       STORAGE_PATH: /data
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-52428800}
@@ -95,6 +110,8 @@ services:
     build: ../../baseveo-meta
     environment:
       PORT: "8005"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${META_SERVICE_SECRET:?set META_SERVICE_SECRET in compose/.env}
       # Studio's SQL editor runs as this user: the service_role key gives full control of the
       # database's own data, but not of the auth schema, the server's files or its programs.
       DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable

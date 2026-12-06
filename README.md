@@ -25,13 +25,13 @@ cp compose/.env.example compose/.env
 chmod 600 compose/.env
 ```
 
-Remplacer chaque valeur de `compose/.env` : `openssl rand -hex 24` pour `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD` et `REALTIME_DB_PASSWORD` (ils entrent dans une URL), `openssl rand -base64 48` pour `JWT_SECRET`, `ANON_KEY` et `SERVICE_ROLE_KEY`. Puis :
+Remplacer chaque valeur de `compose/.env` : `openssl rand -hex 24` pour `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD` et `REALTIME_DB_PASSWORD` (ils entrent dans une URL), `openssl rand -base64 48` pour `JWT_SECRET`, `ANON_KEY`, `SERVICE_ROLE_KEY` et les cinq `*_SERVICE_SECRET`. Puis :
 
 ```bash
 docker compose -f compose/docker-compose.yml up --build -d
 ```
 
-Seul le gateway est publié, sur http://localhost:8000. Les autres services ne sont joignables que sur le réseau Compose.
+Seul le gateway est publié, sur http://localhost:8000. Les autres services ne sont joignables que sur le réseau Compose. Chacun n'accepte en plus que les requêtes portant son propre secret, que seul le gateway connaît avec lui.
 
 ## Utilisateurs Postgres
 

@@ -31,7 +31,8 @@ services:
     build: ../../baseveo-gateway
     environment:
       PORT: "8000"
-      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
+      # Public keys only: the gateway verifies access tokens and cannot sign them.
+      JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
       ANON_KEY: ${ANON_KEY:?set ANON_KEY in compose/.env}
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?set SERVICE_ROLE_KEY in compose/.env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
@@ -60,7 +61,10 @@ services:
       GATEWAY_SECRET: ${AUTH_SERVICE_SECRET:?set AUTH_SERVICE_SECRET in compose/.env}
       # Owns the auth schema only.
       DATABASE_URL: postgres://baseveo_auth:${AUTH_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
-      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
+      # The only service that signs access tokens.
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY in compose/.env}
+      # Auth verifies access tokens too: during a rotation it must accept the old key.
+      JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,7 +90,7 @@ services:
       GATEWAY_SECRET: ${REALTIME_SERVICE_SECRET:?set REALTIME_SERVICE_SECRET in compose/.env}
       # Acts as baseveo_api, with the REPLICATION attribute that baseveo_api does not have.
       DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
-      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
+      JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
     depends_on:
       postgres:
         condition: service_healthy

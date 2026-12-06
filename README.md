@@ -25,7 +25,15 @@ cp compose/.env.example compose/.env
 chmod 600 compose/.env
 ```
 
-Remplacer chaque valeur de `compose/.env` : `openssl rand -hex 24` pour `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD` et `REALTIME_DB_PASSWORD` (ils entrent dans une URL), `openssl rand -base64 48` pour `JWT_SECRET`, `ANON_KEY`, `SERVICE_ROLE_KEY` et les cinq `*_SERVICE_SECRET`. Puis :
+Remplacer chaque valeur de `compose/.env` : `openssl rand -hex 24` pour `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD` et `REALTIME_DB_PASSWORD` (ils entrent dans une URL), `openssl rand -base64 48` pour `ANON_KEY`, `SERVICE_ROLE_KEY` et les cinq `*_SERVICE_SECRET`.
+
+`JWT_SIGNING_KEY` et `JWT_PUBLIC_KEYS` forment la paire de clés hybride, ML-DSA-65 et Ed25519, qui signe les jetons d'accès (décision 0015). OpenSSL ne sait pas la produire : le service auth l'imprime, prête à coller dans `compose/.env`. Seul auth reçoit la clé privée ; auth, le gateway et realtime reçoivent les clés publiques.
+
+```bash
+docker run --rm $(docker build -q ../baseveo-auth) generate-signing-key
+```
+
+Pour changer de clé sans déconnecter personne : mettre la nouvelle clé dans `JWT_SIGNING_KEY`, et dans `JWT_PUBLIC_KEYS` la nouvelle clé publique suivie de l'ancienne, séparées par une virgule ; relancer la pile ; retirer l'ancienne clé publique une durée d'access token plus tard (15 minutes par défaut). Puis :
 
 ```bash
 docker compose -f compose/docker-compose.yml up --build -d

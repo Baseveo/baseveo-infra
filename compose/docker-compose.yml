@@ -6,15 +6,23 @@ services:
   postgres:
     image: postgres:18
     environment:
+      # The superuser only runs initdb/10-baseveo-users.sh: no service connects with it.
       POSTGRES_USER: baseveo
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in compose/.env}
       POSTGRES_DB: baseveo
+      # Passwords of the users the services connect as, set by initdb/10-baseveo-users.sh.
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?set API_DB_PASSWORD in compose/.env}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?set AUTH_DB_PASSWORD in compose/.env}
+      REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?set REALTIME_DB_PASSWORD in compose/.env}
     # Logical replication feeds the realtime service.
     command: ["postgres", "-c", "wal_level=logical"]
     volumes:
       - postgres-data:/var/lib/postgresql
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U baseveo -d baseveo"]
+      # Over TCP: while the init scripts run, the server only listens on its socket, so the
+      # services cannot start before their users exist.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U baseveo -d baseveo"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -41,7 +49,8 @@ services:
     build: ../../baseveo-auth
     environment:
       PORT: "8001"
-      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Owns the auth schema only.
+      DATABASE_URL: postgres://baseveo_auth:${AUTH_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
     depends_on:
       postgres:
@@ -51,8 +60,9 @@ services:
     build: ../../baseveo-rest
     environment:
       PORT: "8002"
-      # Superuser on first start: rest creates the anon, authenticated and service_role roles.
-      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Owner of the database and member of anon, authenticated and service_role, which
+      # initdb/10-baseveo-users.sh creates.
+      DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,8 +71,8 @@ services:
     build: ../../baseveo-realtime
     environment:
       PORT: "8003"
-      # The baseveo user is a superuser, so it may open replication connections.
-      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Acts as baseveo_api, with the REPLICATION attribute that baseveo_api does not have.
+      DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in compose/.env}
     depends_on:
       postgres:
@@ -72,7 +82,7 @@ services:
     build: ../../baseveo-storage
     environment:
       PORT: "8004"
-      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       STORAGE_PATH: /data
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-52428800}
     volumes:
@@ -85,8 +95,9 @@ services:
     build: ../../baseveo-meta
     environment:
       PORT: "8005"
-      # Studio's SQL editor runs as this user: the service_role key gives full control of the database.
-      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Studio's SQL editor runs as this user: the service_role key gives full control of the
+      # database's own data, but not of the auth schema, the server's files or its programs.
+      DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy

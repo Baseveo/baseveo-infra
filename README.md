@@ -25,7 +25,7 @@ cp compose/.env.example compose/.env
 chmod 600 compose/.env
 ```
 
-Remplacer chaque valeur de `compose/.env` : `openssl rand -hex 24` pour `POSTGRES_PASSWORD` (il entre dans une URL), `openssl rand -base64 48` pour `JWT_SECRET`, `ANON_KEY` et `SERVICE_ROLE_KEY`. Puis :
+Remplacer chaque valeur de `compose/.env` : `openssl rand -hex 24` pour `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD` et `REALTIME_DB_PASSWORD` (ils entrent dans une URL), `openssl rand -base64 48` pour `JWT_SECRET`, `ANON_KEY` et `SERVICE_ROLE_KEY`. Puis :
 
 ```bash
 docker compose -f compose/docker-compose.yml up --build -d
@@ -33,12 +33,34 @@ docker compose -f compose/docker-compose.yml up --build -d
 
 Seul le gateway est publié, sur http://localhost:8000. Les autres services ne sont joignables que sur le réseau Compose.
 
-## Essayer
+## Utilisateurs Postgres
 
-Créer une table protégée par RLS (exemple complet dans `baseveo-rest/README.md`) :
+Aucun service ne se connecte en superutilisateur. Au premier démarrage, sur un volume vide, `compose/postgres/initdb/10-baseveo-users.sh` crée les rôles `anon`, `authenticated` et `service_role`, puis trois utilisateurs :
+
+- `baseveo_api` (rest, storage, meta) : propriétaire de la base, donc du schéma `public` et de ce que Studio y crée. L'éditeur SQL de Studio agit avec cet utilisateur : il ne lit ni le schéma `auth`, ni les fichiers du serveur, et ne lance aucun programme.
+- `baseveo_auth` (auth) : propriétaire du seul schéma `auth`.
+- `baseveo_realtime` (realtime) : agit en `baseveo_api`, avec en plus l'attribut `REPLICATION` qu'exige la réplication logique.
+
+Le superutilisateur `baseveo` (`POSTGRES_PASSWORD`) ne sert qu'à ce script et à l'administration.
+
+### Mettre à niveau un volume créé avant ces utilisateurs
+
+Sur un volume existant, Postgres ne relance pas ses scripts d'initialisation. Ajouter les trois mots de passe à `compose/.env`, puis, avec la pile arrêtée sauf Postgres :
 
 ```bash
-docker compose -f compose/docker-compose.yml exec -T postgres psql -U baseveo -d baseveo <<'SQL'
+docker compose -f compose/docker-compose.yml up -d postgres
+docker compose -f compose/docker-compose.yml exec postgres bash /docker-entrypoint-initdb.d/10-baseveo-users.sh
+docker compose -f compose/docker-compose.yml up --build -d
+```
+
+Le script crée les utilisateurs et leur transfère les schémas, tables, vues, séquences, fonctions, types et la publication du superutilisateur, en gardant les droits déjà accordés ; les objets des extensions restent à leur propriétaire. Il peut être relancé sans risque, par exemple pour changer les mots de passe après les avoir modifiés dans `compose/.env`.
+
+## Essayer
+
+Créer une table protégée par RLS (exemple complet dans `baseveo-rest/README.md`), avec l'utilisateur `baseveo_api`, comme le fait Studio :
+
+```bash
+docker compose -f compose/docker-compose.yml exec -T postgres psql -U baseveo_api -d baseveo <<'SQL'
 CREATE TABLE todos (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     owner uuid NOT NULL DEFAULT baseveo.user_id(),

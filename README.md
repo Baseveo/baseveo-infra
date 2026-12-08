@@ -27,13 +27,13 @@ chmod 600 compose/.env
 
 Replace each value in `compose/.env`: `openssl rand -hex 24` for `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD` and `REALTIME_DB_PASSWORD` (they go into a URL), `openssl rand -base64 48` for `ANON_KEY`, `SERVICE_ROLE_KEY` and the five `*_SERVICE_SECRET`.
 
-`JWT_SIGNING_KEY` and `JWT_PUBLIC_KEYS` form the hybrid ML-DSA-65 and Ed25519 key pair that signs access tokens (decision 0015). OpenSSL cannot produce it: the auth service prints it, ready to paste into `compose/.env`. Only auth gets the private key; auth, the gateway and realtime get the public keys.
+`JWT_SIGNING_KEY` and `JWT_PUBLIC_KEYS` form the hybrid ML-DSA-65 and Ed25519 key pair that signs access tokens. OpenSSL cannot produce it: the auth service prints it, ready to paste into `compose/.env`. Only auth gets the private key; auth, the gateway and realtime get the public keys.
 
 ```bash
 docker run --rm $(docker build -q ../baseveo-auth) generate-signing-key
 ```
 
-`MFA_ENCRYPTION_KEY` encrypts the secrets of TOTP second factors (decision 0023): `openssl rand -base64 32`, or the auth service's `generate-mfa-key`. When empty, the second factor is disabled. Losing it makes every enrolled factor unusable. `ANONYMOUS_SIGN_IN_ENABLED=true` turns on anonymous sign-in.
+`MFA_ENCRYPTION_KEY` encrypts the secrets of TOTP second factors: `openssl rand -base64 32`, or the auth service's `generate-mfa-key`. When empty, the second factor is disabled. Losing it makes every enrolled factor unusable. `ANONYMOUS_SIGN_IN_ENABLED=true` turns on anonymous sign-in.
 
 To change keys without signing anyone out: put the new key in `JWT_SIGNING_KEY`, and in `JWT_PUBLIC_KEYS` the new public key followed by the old one, separated by a comma; restart the stack; remove the old public key one access token lifetime later (15 minutes by default). Then:
 
@@ -118,4 +118,4 @@ docker compose -f compose/docker-compose.yml config --quiet
 
 ## License
 
-Apache-2.0, see `LICENSE`. Contributions are signed off with `git commit -s` (DCO), see `baseveo-docs/CONTRIBUTING.md`.
+Apache-2.0, see `LICENSE`. Contributions are signed off with `git commit -s` (DCO), see [CONTRIBUTING.md](https://github.com/Baseveo/.github/blob/main/CONTRIBUTING.md).

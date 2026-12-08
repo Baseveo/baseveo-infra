@@ -65,6 +65,10 @@ services:
       JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY in compose/.env}
       # Auth verifies access tokens too: during a rotation it must accept the old key.
       JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
+      # Encrypts the TOTP secrets of second factors; empty turns them off (decision 0023).
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      # true opens POST /auth/v1/anonymous.
+      ANONYMOUS_SIGN_IN_ENABLED: ${ANONYMOUS_SIGN_IN_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

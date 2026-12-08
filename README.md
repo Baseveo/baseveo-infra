@@ -33,6 +33,8 @@ Remplacer chaque valeur de `compose/.env` : `openssl rand -hex 24` pour `POSTGRE
 docker run --rm $(docker build -q ../baseveo-auth) generate-signing-key
 ```
 
+`MFA_ENCRYPTION_KEY` chiffre les secrets des seconds facteurs TOTP (décision 0023) : `openssl rand -base64 32`, ou `generate-mfa-key` du service auth. Vide, le second facteur est désactivé. La perdre rend inutilisables tous les facteurs enregistrés. `ANONYMOUS_SIGN_IN_ENABLED=true` ouvre la connexion anonyme.
+
 Pour changer de clé sans déconnecter personne : mettre la nouvelle clé dans `JWT_SIGNING_KEY`, et dans `JWT_PUBLIC_KEYS` la nouvelle clé publique suivie de l'ancienne, séparées par une virgule ; relancer la pile ; retirer l'ancienne clé publique une durée d'access token plus tard (15 minutes par défaut). Puis :
 
 ```bash

@@ -1,15 +1,15 @@
 # baseveo-infra
 
-Configuration de déploiement de Baseveo. Pas de code applicatif ici.
+Baseveo deployment configuration. No application code here.
 
-## Commandes
+## Commands
 
-- `docker compose -f compose/docker-compose.yml config --quiet` : valide la configuration (demande `compose/.env`, voir `compose/.env.example`)
-- CI (`.github/workflows/check.yml`, à chaque push sur `main` et pull request) : `docker compose config` avec `compose/.env.example`
+- `docker compose -f compose/docker-compose.yml config --quiet`: validates the configuration (requires `compose/.env`, see `compose/.env.example`)
+- CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): `docker compose config` with `compose/.env.example`
 
 ## Conventions
 
-- Un dossier par outil : `compose/`, puis `helm/` et `terraform/` quand ils arrivent.
-- Seul le gateway est exposé publiquement ; les autres services restent sur le réseau interne.
-- Ports internes fixes : gateway 8000, auth 8001, rest 8002, realtime 8003, storage 8004, meta 8005.
-- Aucun secret versionné : uniquement des `.env.example`.
+- One folder per tool: `compose/`, then `helm/` and `terraform/` when they arrive.
+- Only the gateway is exposed publicly; the other services stay on the internal network.
+- Fixed internal ports: gateway 8000, auth 8001, rest 8002, realtime 8003, storage 8004, meta 8005.
+- No versioned secrets: only `.env.example` files.

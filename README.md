@@ -43,6 +43,16 @@ docker compose -f compose/docker-compose.yml up --build -d
 
 Only the gateway is published, on http://localhost:8000. The other services can only be reached on the Compose network. On top of that, each one only accepts requests that carry its own secret, which only the gateway shares with it.
 
+## Production
+
+`compose/docker-compose.production.yml` goes on top of `docker-compose.yml` for a server: Caddy obtains a TLS certificate for `BASEVEO_DOMAIN` and is the only service published, on ports 80 and 443; the gateway trusts its `X-Forwarded-For` (`TRUSTED_PROXIES`), so the rate limit still counts each client on its own; every service restarts with the server.
+
+```bash
+docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml up --build -d
+```
+
+Set `SMTP_HOST` and `SITE_URL` in production: without them no email goes out, and sign-up tells whether an address already has an account. The whole procedure, from the server to the checklist before going live, is in the [production guide](https://docs.baseveo.com/self-hosting/production/).
+
 ## Postgres users
 
 No service connects as a superuser. On first start, on an empty volume, `compose/postgres/initdb/10-baseveo-users.sh` creates the `anon`, `authenticated` and `service_role` roles, then three users:

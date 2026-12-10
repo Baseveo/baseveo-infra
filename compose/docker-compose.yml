@@ -78,6 +78,15 @@ services:
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
       # true opens POST /auth/v1/anonymous.
       ANONYMOUS_SIGN_IN_ENABLED: ${ANONYMOUS_SIGN_IN_ENABLED:-false}
+      # Application page that email links open; required with SMTP_HOST.
+      SITE_URL: ${SITE_URL:-}
+      ADDITIONAL_REDIRECT_URLS: ${ADDITIONAL_REDIRECT_URLS:-}
+      # Without SMTP_HOST, no email goes out and sign-up does not require a confirmed address.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_SENDER: ${SMTP_SENDER:-}
     depends_on:
       postgres:
         condition: service_healthy

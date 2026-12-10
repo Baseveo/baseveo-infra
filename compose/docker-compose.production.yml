@@ -1,0 +1,64 @@
+# Production overlay, on top of docker-compose.yml:
+#   docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml up --build -d
+# Caddy terminates TLS for BASEVEO_DOMAIN and is the only service published; the gateway is
+# only reachable through it. Every service restarts with the server. Guide:
+# https://docs.baseveo.com/self-hosting/production/
+
+services:
+  caddy:
+    image: caddy:2
+    environment:
+      BASEVEO_DOMAIN: ${BASEVEO_DOMAIN:?set BASEVEO_DOMAIN in compose/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in compose/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the ACME account: losing them means asking for new ones, which the
+      # certificate authority rate limits.
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - edge
+    depends_on:
+      - gateway
+    restart: unless-stopped
+
+  gateway:
+    # Not published on the host any more: clients go through Caddy.
+    ports: !reset []
+    environment:
+      # Only Caddy shares the edge network with the gateway, so only its X-Forwarded-For is
+      # believed; every other peer is rate limited by its own address.
+      TRUSTED_PROXIES: ${EDGE_SUBNET:-172.31.255.0/28}
+    networks:
+      - default
+      - edge
+    restart: unless-stopped
+
+  postgres:
+    restart: unless-stopped
+  auth:
+    restart: unless-stopped
+  rest:
+    restart: unless-stopped
+  realtime:
+    restart: unless-stopped
+  storage:
+    restart: unless-stopped
+  meta:
+    restart: unless-stopped
+
+networks:
+  # Between Caddy and the gateway only, with a fixed range so that the gateway can trust it.
+  # Change EDGE_SUBNET if it overlaps a network the server already uses.
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.31.255.0/28}
+
+volumes:
+  caddy-data:
+  caddy-config:

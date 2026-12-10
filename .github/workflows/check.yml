@@ -24,6 +24,7 @@ jobs:
       # Checks the file and its variables with the example values; the service repos are not
       # cloned, so nothing is built.
       - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example config --quiet --no-path-resolution
+      - run: docker compose --file compose/docker-compose.yml --file compose/docker-compose.production.yml --env-file compose/.env.example config --quiet --no-path-resolution
 
   postgres:
     runs-on: ubuntu-latest

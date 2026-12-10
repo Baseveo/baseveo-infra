@@ -130,6 +130,10 @@ docker compose -f compose/docker-compose.yml down
 
 The data stays in the `postgres-data` and `storage-data` volumes; `down -v` deletes them.
 
+## Backup and restore
+
+`compose/backup.sh` writes the database (`pg_dump`) and the storage files into one folder, `backups/<date>` by default, stopping only the storage service meanwhile so that both match. `compose/restore.sh <folder>` puts them back into a stopped stack whose volumes do not exist yet, with the `compose/.env` of the backed-up stack. Schedule, off-site copies and the restore test are in the [backup guide](https://docs.baseveo.com/self-hosting/backup/).
+
 ## Checking the configuration
 
 ```bash

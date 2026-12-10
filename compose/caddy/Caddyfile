@@ -1,0 +1,18 @@
+# Public entry point of a production install (docker-compose.production.yml). Caddy obtains and
+# renews the certificate of BASEVEO_DOMAIN by itself; ports 80 and 443 must reach this server
+# and the domain must already point to it.
+{
+	email {$ACME_EMAIL}
+}
+
+{$BASEVEO_DOMAIN} {
+	# Caddy replaces any X-Forwarded-For the client sent with the address it sees, so the
+	# gateway, which trusts Caddy (TRUSTED_PROXIES), rate limits each client on its own.
+	reverse_proxy gateway:8000
+
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

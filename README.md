@@ -65,6 +65,16 @@ docker compose -f compose/docker-compose.yml up --build -d
 
 The script creates the users and transfers to them the superuser's schemas, tables, views, sequences, functions, types and publication, keeping the privileges already granted; extension objects stay with their owner. It can safely be run again, for example to change the passwords after editing them in `compose/.env`.
 
+## Postgres extensions
+
+The stack builds its Postgres from `compose/postgres/Dockerfile`: `postgres:18` with `pgvector` (`vector`) and `pg_cron`. `pgcrypto`, `uuid-ossp` and `pg_stat_statements` come with Postgres. None is enabled: a project enables the ones it needs, as the superuser.
+
+```bash
+docker compose -f compose/docker-compose.yml exec postgres psql -U baseveo -d baseveo -c 'CREATE EXTENSION vector'
+```
+
+`pg_stat_statements` and `pg_cron` are loaded at start (`shared_preload_libraries`), and `pg_cron` runs its jobs in the `baseveo` database. On a volume created with `postgres:18`, `up --build` is enough: the data does not change.
+
 ## Trying it out
 
 Create a table protected by RLS (full example in `baseveo-rest/README.md`), as the `baseveo_api` user, as Studio does:

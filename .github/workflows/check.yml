@@ -24,3 +24,26 @@ jobs:
       # Checks the file and its variables with the example values; the service repos are not
       # cloned, so nothing is built.
       - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example config --quiet --no-path-resolution
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Starts the stack's Postgres alone, with its image and settings, then enables and uses
+      # every extension the image ships.
+      - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example up --build --wait postgres
+      - run: >-
+          docker compose --file compose/docker-compose.yml --env-file compose/.env.example
+          exec -T postgres psql -v ON_ERROR_STOP=1 -U baseveo -d baseveo
+          -c 'CREATE EXTENSION vector'
+          -c 'CREATE EXTENSION pg_cron'
+          -c 'CREATE EXTENSION pgcrypto'
+          -c 'CREATE EXTENSION "uuid-ossp"'
+          -c 'CREATE EXTENSION pg_stat_statements'
+          -c "SELECT '[1,2]'::vector <-> '[2,3]'::vector"
+          -c "SELECT cron.schedule('check', '* * * * *', 'SELECT 1')"
+          -c 'SELECT count(*) FROM pg_stat_statements'
+          -c 'SELECT gen_random_uuid(), uuid_generate_v4()'

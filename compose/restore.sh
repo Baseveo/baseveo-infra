@@ -11,7 +11,13 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-compose=(docker compose --file "$here/docker-compose.yml")
+# COMPOSE_FILE, when set, names the Compose files of the stack, for example with the
+# production overlay or a file of your own; otherwise the base file.
+if [ -n "${COMPOSE_FILE:-}" ]; then
+  compose=(docker compose)
+else
+  compose=(docker compose --file "$here/docker-compose.yml")
+fi
 project=${COMPOSE_PROJECT_NAME:-baseveo}
 source=${1:?usage: compose/restore.sh <backup folder>}
 
@@ -27,7 +33,7 @@ for volume in postgres-data storage-data; do
     exit 1
   fi
 done
-image=$("${compose[@]}" config --images | grep -m1 '^postgres')
+image=$("${compose[@]}" config --images postgres)
 
 echo "restore: database"
 # A new volume: the image runs initdb/10-baseveo-users.sh, which creates the roles and users.

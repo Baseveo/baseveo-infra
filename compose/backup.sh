@@ -12,7 +12,13 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-compose=(docker compose --file "$here/docker-compose.yml")
+# COMPOSE_FILE, when set, names the Compose files of the stack, for example with the
+# production overlay or a file of your own; otherwise the base file.
+if [ -n "${COMPOSE_FILE:-}" ]; then
+  compose=(docker compose)
+else
+  compose=(docker compose --file "$here/docker-compose.yml")
+fi
 project=${COMPOSE_PROJECT_NAME:-baseveo}
 target=${1:-backups/$(date -u +%Y%m%dT%H%M%SZ)}
 
@@ -24,8 +30,8 @@ if [ -z "$("${compose[@]}" ps --quiet --status running postgres)" ]; then
   echo "backup: postgres is not running" >&2
   exit 1
 fi
-# The tar of the postgres image copies the files: no other image to download.
-image=$("${compose[@]}" config --images | grep -m1 '^postgres')
+# The tar of the stack's Postgres image copies the files: no other image to download.
+image=$("${compose[@]}" config --images postgres)
 
 umask 077
 mkdir -p "$target"

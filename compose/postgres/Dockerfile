@@ -1,0 +1,11 @@
+# Postgres 18 with the extensions Baseveo ships. pgvector and pg_cron come from the PGDG
+# packages, already an apt source of the official image; pgcrypto, uuid-ossp and
+# pg_stat_statements come with Postgres. None is enabled: a project runs CREATE EXTENSION for
+# the ones it needs. postgis and pg_net come after v1 (issue #7).
+FROM postgres:18
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+        "postgresql-${PG_MAJOR}-pgvector" \
+        "postgresql-${PG_MAJOR}-cron" \
+    && rm -rf /var/lib/apt/lists/*

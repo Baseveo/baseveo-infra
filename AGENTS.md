@@ -5,7 +5,7 @@ Baseveo deployment configuration. No application code here.
 ## Commands
 
 - `docker compose -f compose/docker-compose.yml config --quiet`: validates the configuration (requires `compose/.env`, see `compose/.env.example`)
-- CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): `docker compose config` with `compose/.env.example`
+- CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): `docker compose config` with `compose/.env.example`, then the stack's Postgres started alone, where each extension of the image is enabled and used
 - DCO (`.github/workflows/dco.yml`, on every pull request): fails if a commit is not signed off by its own author; rules in `CONTRIBUTING.md` of `Baseveo/.github`
 - Security (`.github/workflows/security.yml`, on every push to `main`, every pull request and every Monday): gitleaks on the whole history and zizmor on the workflows, through the workflow shared in `Baseveo/.github` and pinned to one of its commits; false positives of gitleaks go in `.gitleaksignore`
 

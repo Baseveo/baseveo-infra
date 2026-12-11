@@ -8,7 +8,7 @@
 # between the database dump and the copy of the files; the other services keep running. The
 # folder holds the users' data, including password hashes: keep it as private as compose/.env,
 # which it does not contain. compose/restore.sh puts it back. Guide:
-# https://docs.baseveo.com/self-hosting/backup/
+# https://baseveo.com/docs/self-hosting/backup/
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

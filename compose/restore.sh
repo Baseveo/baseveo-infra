@@ -7,7 +7,7 @@
 # compose/.env must be the one of the backed-up stack, or at least keep its JWT and
 # MFA_ENCRYPTION_KEY values (see the guide). Postgres creates its users from compose/.env, then
 # the dump brings back every schema, row and privilege. The script never deletes a volume: it
-# stops if one exists. Guide: https://docs.baseveo.com/self-hosting/backup/
+# stops if one exists. Guide: https://baseveo.com/docs/self-hosting/backup/
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

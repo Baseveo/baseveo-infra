@@ -6,9 +6,23 @@
 }
 
 {$BASEVEO_DOMAIN} {
-	# Caddy replaces any X-Forwarded-For the client sent with the address it sees, so the
-	# gateway, which trusts Caddy (TRUSTED_PROXIES), rate limits each client on its own.
-	reverse_proxy gateway:8000
+	# The API's routes go to the gateway, as Kong's do at Supabase.
+	@api path /auth/v1 /auth/v1/* /rest/v1 /rest/v1/* /realtime/v1 /realtime/v1/* /storage/v1 /storage/v1/* /meta/v1 /meta/v1/* /healthz
+	handle @api {
+		# Caddy replaces any X-Forwarded-For the client sent with the address it sees, so the
+		# gateway, which trusts Caddy (TRUSTED_PROXIES), rate limits each client on its own.
+		reverse_proxy gateway:8000
+	}
+
+	# Everything else is Studio (decision 0033), whose server holds the service_role key: no
+	# page and no /api/ call without the dashboard password. The hash comes from
+	# caddy hash-password.
+	handle {
+		basic_auth {
+			{$DASHBOARD_USERNAME} {$DASHBOARD_PASSWORD_HASH}
+		}
+		reverse_proxy studio:8080
+	}
 
 	encode zstd gzip
 	header {

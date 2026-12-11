@@ -15,6 +15,7 @@ baseveo/
   baseveo-realtime/
   baseveo-storage/
   baseveo-meta/
+  baseveo-studio/
   baseveo-go/        # only to update the services' dependencies
 ```
 
@@ -41,17 +42,17 @@ To change keys without signing anyone out: put the new key in `JWT_SIGNING_KEY`,
 docker compose -f compose/docker-compose.yml up --build -d
 ```
 
-Only the gateway is published, on http://localhost:8000. The other services can only be reached on the Compose network. On top of that, each one only accepts requests that carry its own secret, which only the gateway shares with it.
+The gateway is published on http://localhost:8000, and Studio on http://127.0.0.1:3000, on the loopback only: Studio's server holds the `SERVICE_ROLE_KEY` and calls the gateway with it, without asking for a password (decision 0033). The other services can only be reached on the Compose network. On top of that, each one only accepts requests that carry its own secret, which only the gateway shares with it.
 
 ## Production
 
-`compose/docker-compose.production.yml` goes on top of `docker-compose.yml` for a server: Caddy obtains a TLS certificate for `BASEVEO_DOMAIN` and is the only service published, on ports 80 and 443; the gateway trusts its `X-Forwarded-For` (`TRUSTED_PROXIES`), so the rate limit still counts each client on its own; every service restarts with the server.
+`compose/docker-compose.production.yml` goes on top of `docker-compose.yml` for a server: Caddy obtains a TLS certificate for `BASEVEO_DOMAIN` and is the only service published, on ports 80 and 443; it sends the API's routes to the gateway and everything else to Studio, after asking for `DASHBOARD_USERNAME` and its password, whose hash (`caddy hash-password`) goes in `DASHBOARD_PASSWORD_HASH`, between single quotes; the stack refuses to start without them; the gateway trusts its `X-Forwarded-For` (`TRUSTED_PROXIES`), so the rate limit still counts each client on its own; every service restarts with the server.
 
 ```bash
 docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml up --build -d
 ```
 
-Set `SMTP_HOST` and `SITE_URL` in production: without them no email goes out, and sign-up tells whether an address already has an account. The whole procedure, from the server to the checklist before going live, is in the [production guide](https://docs.baseveo.com/self-hosting/production/).
+Set `SMTP_HOST` and `SITE_URL` in production: without them no email goes out, and sign-up tells whether an address already has an account. The whole procedure, from the server to the checklist before going live, is in the [production guide](https://baseveo.com/docs/self-hosting/production/).
 
 ## Postgres users
 
@@ -132,7 +133,7 @@ The data stays in the `postgres-data` and `storage-data` volumes; `down -v` dele
 
 ## Backup and restore
 
-`compose/backup.sh` writes the database (`pg_dump`) and the storage files into one folder, `backups/<date>` by default, stopping only the storage service meanwhile so that both match. `compose/restore.sh <folder>` puts them back into a stopped stack whose volumes do not exist yet, with the `compose/.env` of the backed-up stack. Schedule, off-site copies and the restore test are in the [backup guide](https://docs.baseveo.com/self-hosting/backup/).
+`compose/backup.sh` writes the database (`pg_dump`) and the storage files into one folder, `backups/<date>` by default, stopping only the storage service meanwhile so that both match. `compose/restore.sh <folder>` puts them back into a stopped stack whose volumes do not exist yet, with the `compose/.env` of the backed-up stack. Schedule, off-site copies and the restore test are in the [backup guide](https://baseveo.com/docs/self-hosting/backup/).
 
 ## Checking the configuration
 

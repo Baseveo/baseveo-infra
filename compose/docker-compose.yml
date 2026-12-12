@@ -2,8 +2,15 @@
 # Expects every service repository to be cloned next to baseveo-infra.
 name: baseveo
 
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   postgres:
+    logging: *logging
     # postgres:18 with pgvector and pg_cron; see postgres/Dockerfile.
     build: ./postgres
     environment:
@@ -37,6 +44,7 @@ services:
       retries: 10
 
   gateway:
+    logging: *logging
     build: ../../baseveo-gateway
     environment:
       PORT: "8000"
@@ -63,6 +71,7 @@ services:
       - meta
 
   auth:
+    logging: *logging
     build: ../../baseveo-auth
     environment:
       PORT: "8001"
@@ -95,6 +104,7 @@ services:
         condition: service_healthy
 
   rest:
+    logging: *logging
     build: ../../baseveo-rest
     environment:
       PORT: "8002"
@@ -108,6 +118,7 @@ services:
         condition: service_healthy
 
   realtime:
+    logging: *logging
     build: ../../baseveo-realtime
     environment:
       PORT: "8003"
@@ -121,6 +132,7 @@ services:
         condition: service_healthy
 
   storage:
+    logging: *logging
     build: ../../baseveo-storage
     environment:
       PORT: "8004"
@@ -136,6 +148,7 @@ services:
         condition: service_healthy
 
   meta:
+    logging: *logging
     build: ../../baseveo-meta
     environment:
       PORT: "8005"
@@ -149,6 +162,7 @@ services:
         condition: service_healthy
 
   studio:
+    logging: *logging
     build: ../../baseveo-studio
     environment:
       # Studio's server calls the gateway with the key, which never reaches the browser.

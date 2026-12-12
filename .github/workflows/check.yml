@@ -14,6 +14,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  logging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check bounded logs on all services, including the production proxy
+        run: |
+          verify_logging() {
+            docker compose --env-file compose/.env.example -f compose/docker-compose.yml "$@" config --format json |
+              jq -e '(.services | length > 0) and all(.services[];
+                .logging.driver == "local" and .logging.options["max-size"] == "20m" and .logging.options["max-file"] == "5")' >/dev/null
+          }
+          verify_logging
+          verify_logging -f compose/docker-compose.production.yml
+
   compose:
     runs-on: ubuntu-latest
     timeout-minutes: 5

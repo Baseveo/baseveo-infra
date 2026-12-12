@@ -7,6 +7,12 @@
 
 services:
   caddy:
+    # Anchors are file-local. CI checks the resolved options on every service.
+    logging:
+      driver: local
+      options:
+        max-size: "20m"
+        max-file: "5"
     image: caddy:2
     environment:
       BASEVEO_DOMAIN: ${BASEVEO_DOMAIN:?set BASEVEO_DOMAIN in compose/.env}

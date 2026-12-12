@@ -66,13 +66,31 @@ The last file replaces the seven application builds with images of the selected 
 
 ## Production from source
 
-`compose/docker-compose.production.yml` goes on top of `docker-compose.yml` for a server: Caddy obtains a TLS certificate for `BASEVEO_DOMAIN` and is the only service published, on ports 80 and 443; it sends the API's routes to the gateway and everything else to Studio, after asking for `DASHBOARD_USERNAME` and its password, generated with `openssl rand -base64 24`, whose hash (`caddy hash-password`) goes in `DASHBOARD_PASSWORD_HASH`, between single quotes; the stack refuses to start without them; `DASHBOARD_ALLOWED_IPS`, optional, lists the addresses or ranges that may reach Studio, space separated: Caddy answers 403 to any other address before asking for the password, leaves the API's routes alone, and checks the address of the TCP peer, so behind another proxy or a CDN the list names that proxy; empty, Studio is reachable from anywhere; the gateway trusts its `X-Forwarded-For` (`TRUSTED_PROXIES`), so the rate limit still counts each client on its own; every service restarts with the server.
+`compose/docker-compose.production.yml` goes on top of `docker-compose.yml` for a server: Caddy obtains a TLS certificate for `BASEVEO_DOMAIN` and is the only service published externally, on ports 80 and 443; it sends the API's routes to the gateway and everything else to Studio, after asking for `DASHBOARD_USERNAME` and its password, generated with `openssl rand -base64 24`, whose hash (`caddy hash-password`) goes in `DASHBOARD_PASSWORD_HASH`, between single quotes; the stack refuses to start without them; `DASHBOARD_ALLOWED_IPS`, optional, lists the addresses or ranges that may reach Studio, space separated: Caddy answers 403 to any other address before asking for the password, leaves the API's routes alone, and checks the address of the TCP peer, so behind another proxy or a CDN the list names that proxy; empty, Studio is reachable from anywhere; the gateway trusts its `X-Forwarded-For` (`TRUSTED_PROXIES`), so the rate limit still counts each client on its own; every service restarts with the server.
 
 ```bash
 docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml up --build -d
 ```
 
 Set `SMTP_HOST` and `SITE_URL` in production: without them no email goes out, and sign-up tells whether an address already has an account. The whole procedure, from the server to the checklist before going live, is in the [production guide](https://baseveo.com/docs/self-hosting/production/).
+
+## Migrations over SSH
+
+The production overlay publishes Postgres on the server's loopback at `127.0.0.1:5432`. Use [Docker Engine 28 or newer](https://docs.docker.com/engine/network/port-publishing/) to prevent machines on the same network segment from reaching loopback ports. If the port is taken, set `POSTGRES_LOCAL_PORT` in `compose/.env` before starting the stack. The container still listens on 5432.
+
+On the server, check `docker compose port postgres 5432` with the production files. Expect `127.0.0.1:5432` by default. With Docker's userland proxy enabled, `sudo ss -tlnp` also shows `docker-proxy` listening on that address.
+
+On your workstation, replace `user@server` with your SSH destination and keep the tunnel open during migrations. If you changed the server port, replace the last `5432` in the forwarding rule.
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:54329:127.0.0.1:5432 user@server
+```
+
+In another terminal, check the connection and enter `API_DB_PASSWORD` at the prompt. Close the tunnel with Ctrl+C when finished.
+
+```bash
+psql -h 127.0.0.1 -p 54329 -U baseveo_api -d baseveo -W -c 'SELECT 1'
+```
 
 ## Google sign-in
 

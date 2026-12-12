@@ -1,0 +1,29 @@
+# Apply after the base file. Only PostgreSQL builds from this Infra checkout.
+services:
+  gateway:
+    build: !reset null
+    image: ghcr.io/baseveo/baseveo-gateway:${BASEVEO_VERSION:?select the matching Infra release tag}
+
+  auth:
+    build: !reset null
+    image: ghcr.io/baseveo/baseveo-auth:${BASEVEO_VERSION:?select the matching Infra release tag}
+
+  rest:
+    build: !reset null
+    image: ghcr.io/baseveo/baseveo-rest:${BASEVEO_VERSION:?select the matching Infra release tag}
+
+  realtime:
+    build: !reset null
+    image: ghcr.io/baseveo/baseveo-realtime:${BASEVEO_VERSION:?select the matching Infra release tag}
+
+  storage:
+    build: !reset null
+    image: ghcr.io/baseveo/baseveo-storage:${BASEVEO_VERSION:?select the matching Infra release tag}
+
+  meta:
+    build: !reset null
+    image: ghcr.io/baseveo/baseveo-meta:${BASEVEO_VERSION:?select the matching Infra release tag}
+
+  studio:
+    build: !reset null
+    image: ghcr.io/baseveo/baseveo-studio:${BASEVEO_VERSION:?select the matching Infra release tag}

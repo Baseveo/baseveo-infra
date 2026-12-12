@@ -44,7 +44,23 @@ docker compose -f compose/docker-compose.yml up --build -d
 
 The gateway is published on http://localhost:8000, and Studio on http://127.0.0.1:3000, on the loopback only: Studio's server holds the `SERVICE_ROLE_KEY` and calls the gateway with it, without asking for a password. The other services can only be reached on the Compose network. On top of that, each one only accepts requests that carry its own secret, which only the gateway shares with it.
 
-## Production
+## Run the released images on a server
+
+From an Infra checkout at the exact release tag, with `compose/.env` set as in the production guide, use the same Compose files for install, upgrades, backup and restore. Run these exports again in each shell. Example for Linux with Git and Docker Compose 2.24.4 or newer:
+
+```bash
+BASEVEO_VERSION=$(git describe --tags --exact-match --match 'v[0-9]*' HEAD) || exit 1
+export BASEVEO_VERSION
+export COMPOSE_FILE=compose/docker-compose.yml:compose/docker-compose.production.yml:compose/docker-compose.release.yml
+docker compose config --quiet
+docker compose pull gateway auth rest realtime storage meta studio caddy
+docker compose build postgres
+docker compose up -d --no-build
+```
+
+The last file replaces the seven application builds with images of the selected version. Only the PostgreSQL build context comes from this checkout. No sibling repositories are needed. While images are private, use an account with package read access. Verify the image digests against the release manifest. Check the overlays offline with `bash compose/check-release.sh` (Python 3 and Docker Compose).
+
+## Production from source
 
 `compose/docker-compose.production.yml` goes on top of `docker-compose.yml` for a server: Caddy obtains a TLS certificate for `BASEVEO_DOMAIN` and is the only service published, on ports 80 and 443; it sends the API's routes to the gateway and everything else to Studio, after asking for `DASHBOARD_USERNAME` and its password, generated with `openssl rand -base64 24`, whose hash (`caddy hash-password`) goes in `DASHBOARD_PASSWORD_HASH`, between single quotes; the stack refuses to start without them; `DASHBOARD_ALLOWED_IPS`, optional, lists the addresses or ranges that may reach Studio, space separated: Caddy answers 403 to any other address before asking for the password, leaves the API's routes alone, and checks the address of the TCP peer, so behind another proxy or a CDN the list names that proxy; empty, Studio is reachable from anywhere; the gateway trusts its `X-Forwarded-For` (`TRUSTED_PROXIES`), so the rate limit still counts each client on its own; every service restarts with the server.
 

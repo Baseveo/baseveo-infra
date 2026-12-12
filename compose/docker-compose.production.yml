@@ -15,6 +15,9 @@ services:
       # control of the database.
       DASHBOARD_USERNAME: ${DASHBOARD_USERNAME:?set DASHBOARD_USERNAME in compose/.env}
       DASHBOARD_PASSWORD_HASH: ${DASHBOARD_PASSWORD_HASH:?set DASHBOARD_PASSWORD_HASH in compose/.env}
+      # Optional: the addresses or ranges that may reach Studio, space separated; Caddy answers
+      # 403 to any other before asking for the password. Empty means every address.
+      DASHBOARD_ALLOWED_IPS: ${DASHBOARD_ALLOWED_IPS:-0.0.0.0/0 ::/0}
     ports:
       - "80:80"
       - "443:443"

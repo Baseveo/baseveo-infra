@@ -74,7 +74,7 @@ services:
       JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY in compose/.env}
       # Auth verifies access tokens too: during a rotation it must accept the old key.
       JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
-      # Encrypts the TOTP secrets of second factors; empty turns them off (decision 0023).
+      # Encrypts the TOTP secrets of second factors; empty turns them off.
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
       # true opens POST /auth/v1/anonymous.
       ANONYMOUS_SIGN_IN_ENABLED: ${ANONYMOUS_SIGN_IN_ENABLED:-false}
@@ -148,8 +148,8 @@ services:
   studio:
     build: ../../baseveo-studio
     environment:
-      # Studio's server calls the gateway with the key, which never reaches the browser
-      # (decision 0033). It asks for no password of its own: published on the loopback only
+      # Studio's server calls the gateway with the key, which never reaches the browser.
+      # It asks for no password of its own: published on the loopback only
       # here, behind Caddy's basic authentication in production.
       STUDIO_API_URL: http://gateway:8000
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?set SERVICE_ROLE_KEY in compose/.env}

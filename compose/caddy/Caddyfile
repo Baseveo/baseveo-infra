@@ -14,7 +14,7 @@
 		reverse_proxy gateway:8000
 	}
 
-	# Everything else is Studio (decision 0033), whose server holds the service_role key: no
+	# Everything else is Studio, whose server holds the service_role key: no
 	# page and no /api/ call without the dashboard password. The hash comes from
 	# caddy hash-password.
 	handle {

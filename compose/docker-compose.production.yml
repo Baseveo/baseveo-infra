@@ -1,8 +1,8 @@
 # Production overlay, on top of docker-compose.yml:
 #   docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml up --build -d
 # Caddy terminates TLS for BASEVEO_DOMAIN and is the only service published: it sends the API
-# routes to the gateway and everything else to Studio, behind the dashboard password (decision
-# 0033). Every service restarts with the server. Guide:
+# routes to the gateway and everything else to Studio, behind the dashboard password.
+# Every service restarts with the server. Guide:
 # https://baseveo.com/docs/self-hosting/production/
 
 services:

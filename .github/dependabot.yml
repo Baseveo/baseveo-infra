@@ -3,7 +3,7 @@
 # 7 days old, so that a compromised release is likely caught before it reaches us.
 version: 2
 updates:
-  # actions and reusable workflows, pinned by SHA (decision 0027)
+  # actions and reusable workflows, pinned by SHA
   - package-ecosystem: github-actions
     directory: /
     schedule:

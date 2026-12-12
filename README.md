@@ -42,7 +42,7 @@ To change keys without signing anyone out: put the new key in `JWT_SIGNING_KEY`,
 docker compose -f compose/docker-compose.yml up --build -d
 ```
 
-The gateway is published on http://localhost:8000, and Studio on http://127.0.0.1:3000, on the loopback only: Studio's server holds the `SERVICE_ROLE_KEY` and calls the gateway with it, without asking for a password (decision 0033). The other services can only be reached on the Compose network. On top of that, each one only accepts requests that carry its own secret, which only the gateway shares with it.
+The gateway is published on http://localhost:8000, and Studio on http://127.0.0.1:3000, on the loopback only: Studio's server holds the `SERVICE_ROLE_KEY` and calls the gateway with it, without asking for a password. The other services can only be reached on the Compose network. On top of that, each one only accepts requests that carry its own secret, which only the gateway shares with it.
 
 ## Production
 

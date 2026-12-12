@@ -70,6 +70,10 @@ docker compose -f compose/docker-compose.yml -f compose/docker-compose.productio
 
 Set `SMTP_HOST` and `SITE_URL` in production: without them no email goes out, and sign-up tells whether an address already has an account. The whole procedure, from the server to the checklist before going live, is in the [production guide](https://baseveo.com/docs/self-hosting/production/).
 
+## Google sign-in
+
+Leave the Google settings empty to keep the provider off. To enable it in Compose, set `PUBLIC_URL` to the gateway origin, for example `https://api.example.com`, and `SITE_URL` to your application URL. Register `https://api.example.com/auth/v1/callback` with your own host at Google. Set `OAUTH_GOOGLE_CLIENT_ID` and `OAUTH_GOOGLE_CLIENT_SECRET` in the server's private `compose/.env`. Recreate auth and check the providers in `GET /auth/v1/settings` with the public project key.
+
 ## Postgres users
 
 No service connects as a superuser. On first start, on an empty volume, `compose/postgres/initdb/10-baseveo-users.sh` creates the `anon`, `authenticated` and `service_role` roles, then three users:

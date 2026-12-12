@@ -79,6 +79,9 @@ services:
       # true opens POST /auth/v1/anonymous.
       ANONYMOUS_SIGN_IN_ENABLED: ${ANONYMOUS_SIGN_IN_ENABLED:-false}
       # Application page that email links open; required with SMTP_HOST.
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      OAUTH_GOOGLE_CLIENT_ID: ${OAUTH_GOOGLE_CLIENT_ID:-}
+      OAUTH_GOOGLE_CLIENT_SECRET: ${OAUTH_GOOGLE_CLIENT_SECRET:-}
       SITE_URL: ${SITE_URL:-}
       ADDITIONAL_REDIRECT_URLS: ${ADDITIONAL_REDIRECT_URLS:-}
       # Without SMTP_HOST, no email goes out and sign-up does not require a confirmed address.

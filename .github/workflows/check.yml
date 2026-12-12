@@ -21,6 +21,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check optional Google settings without displaying the environment
+        run: |
+          config() {
+            docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml --env-file compose/.env.example config --format json
+          }
+          config | jq -e '(.services.auth.environment | [.PUBLIC_URL, .OAUTH_GOOGLE_CLIENT_ID, .OAUTH_GOOGLE_CLIENT_SECRET]) == ["", "", ""]' >/dev/null
+          export SITE_URL=https://app.example.com PUBLIC_URL=https://api.example.com
+          export OAUTH_GOOGLE_CLIENT_ID=fixture-client OAUTH_GOOGLE_CLIENT_SECRET=fixture-only
+          config | jq -e '
+            (.services.auth.environment | .PUBLIC_URL == env.PUBLIC_URL and .SITE_URL == env.SITE_URL and
+             .OAUTH_GOOGLE_CLIENT_ID == env.OAUTH_GOOGLE_CLIENT_ID and .OAUTH_GOOGLE_CLIENT_SECRET == env.OAUTH_GOOGLE_CLIENT_SECRET)
+            and ([.services | to_entries[] | select(.key != "auth") | .value.environment // {} |
+              has("OAUTH_GOOGLE_CLIENT_ID") or has("OAUTH_GOOGLE_CLIENT_SECRET")] | any | not)
+          ' >/dev/null
       # Checks the file and its variables with the example values; the service repos are not
       # cloned, so nothing is built.
       - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example config --quiet --no-path-resolution

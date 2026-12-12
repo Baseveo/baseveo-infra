@@ -1,6 +1,6 @@
 # Production overlay, on top of docker-compose.yml:
 #   docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml up --build -d
-# Caddy terminates TLS for BASEVEO_DOMAIN and is the only service published: it sends the API
+# Caddy terminates TLS for BASEVEO_DOMAIN and is the only publicly reachable service: it sends the API
 # routes to the gateway and everything else to Studio, behind the dashboard password.
 # Every service restarts with the server. Guide:
 # https://baseveo.com/docs/self-hosting/production/
@@ -67,6 +67,10 @@ services:
     restart: unless-stopped
 
   postgres:
+    # SSH forwards migrations to this host port. Keep it on loopback so Docker
+    # never publishes the database on the server's external interfaces.
+    ports:
+      - "127.0.0.1:${POSTGRES_LOCAL_PORT:-5432}:5432"
     restart: unless-stopped
   auth:
     restart: unless-stopped

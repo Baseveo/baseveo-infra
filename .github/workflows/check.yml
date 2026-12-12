@@ -57,6 +57,24 @@ jobs:
       - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example config --quiet --no-path-resolution
       - run: docker compose --file compose/docker-compose.yml --file compose/docker-compose.production.yml --env-file compose/.env.example config --quiet --no-path-resolution
 
+      - name: Check production port bindings for source and release installs
+        run: |
+          check_ports() {
+            docker compose --env-file compose/.env.example -f compose/docker-compose.yml -f compose/docker-compose.production.yml "$@" config --format json |
+              jq -e --arg port "${POSTGRES_LOCAL_PORT:-5432}" '
+                (.services.postgres.ports | length == 1 and
+                  (.[0] | .host_ip == "127.0.0.1" and .published == $port and .target == 5432 and .protocol == "tcp"))
+                and (.services.caddy.ports | length > 0)
+                and (del(.services.caddy, .services.postgres) | all(.services[]; (.ports | length) == 0))
+              ' >/dev/null
+          }
+          export BASEVEO_VERSION=v1.0.0-beta.1
+          for POSTGRES_LOCAL_PORT in "" 15432; do
+            export POSTGRES_LOCAL_PORT
+            check_ports
+            check_ports -f compose/docker-compose.release.yml
+          done
+
       - run: bash compose/check-release.sh
 
   postgres:

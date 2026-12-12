@@ -1,0 +1,6 @@
+# Test-only placeholder so Compose can create the storage volume without a
+# private application image. The job never starts this service.
+services:
+  storage:
+    build: !reset null
+    image: postgres:18

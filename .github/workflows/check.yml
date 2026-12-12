@@ -81,3 +81,58 @@ jobs:
           -c "SELECT cron.schedule('check', '* * * * *', 'SELECT 1')"
           -c 'SELECT count(*) FROM pg_stat_statements'
           -c 'SELECT gen_random_uuid(), uuid_generate_v4()'
+
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore PostgreSQL extensions and storage into fresh volumes
+        run: |
+          set -euo pipefail
+          # This job owns its randomly named Compose project on a disposable runner.
+          export COMPOSE_PROJECT_NAME="restore-$(cat /proc/sys/kernel/random/uuid)"
+          export COMPOSE_FILE=compose/docker-compose.yml:compose/docker-compose.restore-test.yml
+          cp compose/.env.example compose/.env
+          trap 'docker compose down --volumes' EXIT
+          docker compose up --build --wait postgres
+          docker compose create storage
+          image=$(docker compose config --images postgres)
+          volume="${COMPOSE_PROJECT_NAME}_storage-data"
+          sql() {
+            docker compose exec -T postgres psql -X -At -v ON_ERROR_STOP=1 -U baseveo -d baseveo "$@"
+          }
+          sql <<'SQL'
+          CREATE EXTENSION vector;
+          CREATE EXTENSION pg_cron;
+          CREATE TABLE items (id integer primary key, v vector(3));
+          INSERT INTO items VALUES (1,'[2,0,0]'), (2,'[0,0,0]'), (3,'[1,0,0]');
+          SELECT cron.schedule('restore-proof','0 0 1 1 *','SELECT 42');
+          SQL
+          docker run --rm -v "$volume:/data" "$image" sh -ec '
+            mkdir -p /data/nested
+            printf first > /data/file
+            printf second > /data/nested/file
+          '
+          hashes() {
+            docker run --rm -v "$volume:/data:ro" "$image" sha256sum /data/file /data/nested/file
+          }
+          hashes > "$RUNNER_TEMP/expected"
+          compose/backup.sh "$RUNNER_TEMP/backup"
+          docker compose down --volumes
+          # Verify the original data volumes are gone before calling the real restore.
+          for suffix in postgres-data storage-data; do
+            if docker volume inspect "${COMPOSE_PROJECT_NAME}_$suffix" >/dev/null 2>&1; then
+              echo "Expected a fresh volume for $suffix" >&2
+              exit 1
+            fi
+          done
+          compose/restore.sh "$RUNNER_TEMP/backup"
+          docker compose up --wait postgres
+          test "$(sql -c "SELECT count(*) FROM pg_extension WHERE extname IN ('vector','pg_cron')")" = 2
+          test "$(sql -c "SELECT string_agg(id::text, ',' ORDER BY v <-> '[0,0,0]'::vector) FROM items")" = 2,3,1
+          test "$(sql -c "SELECT count(*) FROM cron.job WHERE jobname='restore-proof' AND schedule='0 0 1 1 *' AND command='SELECT 42'")" = 1
+          hashes > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

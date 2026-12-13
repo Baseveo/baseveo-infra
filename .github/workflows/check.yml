@@ -147,7 +147,6 @@ jobs:
               exit 1
             fi
           done
-          compose/restore.sh "$RUNNER_TEMP/backup"
           docker compose up --wait postgres
           test "$(sql -c "SELECT count(*) FROM pg_extension WHERE extname IN ('vector','pg_cron')")" = 2
           test "$(sql -c "SELECT string_agg(id::text, ',' ORDER BY v <-> '[0,0,0]'::vector) FROM items")" = 2,3,1

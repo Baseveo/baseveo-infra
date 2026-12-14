@@ -1,0 +1,34 @@
+# Runs when a version tag (v1.2.3, v1.2.3-rc.1) is pushed, with the same tag as the services:
+# publishes the GitHub release with notes built from the commits since the previous version.
+# Infra builds no image: the tag names the Compose files and scripts that match the images of
+# that version (baseveo-docs/releasing.md).
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The only job: there is nothing to build.
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The whole history and its tags: the notes list the commits since the previous version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Baseveo/.github/actions/release-notes@66a8799f754b8c34312f24813d2266fda6dfb953 # main, 2026-12-14
+        with:
+          token: ${{ github.token }}
+          header: 'Part of Baseveo ${{ github.ref_name }}. Upgrade notes for the whole version: [baseveo-cli ${{ github.ref_name }}](https://github.com/Baseveo/baseveo-cli/releases/tag/${{ github.ref_name }}).'

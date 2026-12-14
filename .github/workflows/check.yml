@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   logging:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +32,7 @@ jobs:
           verify_logging -f compose/docker-compose.production.yml
 
   compose:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,7 +78,7 @@ jobs:
       - run: bash compose/check-release.sh
 
   postgres:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,9 +99,14 @@ jobs:
           -c "SELECT cron.schedule('check', '* * * * *', 'SELECT 1')"
           -c 'SELECT count(*) FROM pg_stat_statements'
           -c 'SELECT gen_random_uuid(), uuid_generate_v4()'
+      # The self-hosted runner keeps containers and volumes between jobs: an old volume would
+      # already hold the extensions created above. Remove both even after a failure.
+      - name: Stop the stack and remove its volumes
+        if: ${{ always() }}
+        run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example down --volumes
 
   backup:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,7 +115,7 @@ jobs:
       - name: Restore PostgreSQL extensions and storage into fresh volumes
         run: |
           set -euo pipefail
-          # This job owns its randomly named Compose project on a disposable runner.
+          # A randomly named Compose project, so that this job never touches the containers of another one.
           export COMPOSE_PROJECT_NAME="restore-$(cat /proc/sys/kernel/random/uuid)"
           export COMPOSE_FILE=compose/docker-compose.yml:compose/docker-compose.restore-test.yml
           cp compose/.env.example compose/.env

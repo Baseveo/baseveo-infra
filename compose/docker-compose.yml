@@ -22,6 +22,7 @@ services:
       API_DB_PASSWORD: ${API_DB_PASSWORD:?set API_DB_PASSWORD in compose/.env}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?set AUTH_DB_PASSWORD in compose/.env}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?set REALTIME_DB_PASSWORD in compose/.env}
+      AUTHENTICATOR_DB_PASSWORD: ${AUTHENTICATOR_DB_PASSWORD:?set AUTHENTICATOR_DB_PASSWORD in compose/.env}
     # Logical replication feeds the realtime service. pg_stat_statements and pg_cron must be
     # loaded at start to be enabled; pg_cron runs its jobs in the baseveo database.
     command:
@@ -114,9 +115,11 @@ services:
       PORT: "8002"
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${REST_SERVICE_SECRET:?set REST_SERVICE_SECRET in compose/.env}
-      # Owner of the database and member of anon, authenticated and service_role, which
-      # initdb/10-baseveo-users.sh creates.
-      DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Requests run from baseveo_authenticator, which can only switch to anon, authenticated
+      # and service_role; the owner of the database only runs the migrations. Both users are
+      # created by initdb/10-baseveo-users.sh.
+      DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy
@@ -128,8 +131,11 @@ services:
       PORT: "8003"
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${REALTIME_SERVICE_SECRET:?set REALTIME_SERVICE_SECRET in compose/.env}
-      # Acts as baseveo_api, with the REPLICATION attribute that baseveo_api does not have.
-      DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Visibility checks run from baseveo_authenticator. The owner URL acts as baseveo_api, with
+      # the REPLICATION attribute that baseveo_api does not have, for the migrations and the
+      # change stream.
+      DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
     depends_on:
       postgres:
@@ -142,7 +148,10 @@ services:
       PORT: "8004"
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${STORAGE_SERVICE_SECRET:?set STORAGE_SERVICE_SECRET in compose/.env}
-      DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Caller work runs from baseveo_authenticator; the owner runs the migrations and the
+      # service's own queries.
+      DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       STORAGE_PATH: /data
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-52428800}
     volumes:

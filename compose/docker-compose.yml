@@ -60,9 +60,11 @@ services:
       REALTIME_SERVICE_SECRET: ${REALTIME_SERVICE_SECRET:?set REALTIME_SERVICE_SECRET in compose/.env}
       STORAGE_SERVICE_SECRET: ${STORAGE_SERVICE_SECRET:?set STORAGE_SERVICE_SECRET in compose/.env}
       META_SERVICE_SECRET: ${META_SERVICE_SECRET:?set META_SERVICE_SECRET in compose/.env}
-    # Only the gateway is published: every client call goes through it.
+    # Only the gateway is published, on the loopback: Docker's port rules bypass the host's
+    # firewall, and this port speaks plain HTTP. The production overlay puts Caddy, with TLS, in
+    # front of it for clients on other machines.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       - auth
       - rest

@@ -70,6 +70,11 @@ jobs:
             fi
           done
 
+      - name: Check that the base file publishes only on the loopback
+        run: |
+          docker compose --env-file compose/.env.example --env-file compose/ci.env -f compose/docker-compose.yml config --format json |
+            jq -e '[.services[].ports // [] | .[]] | length > 0 and all(.host_ip == "127.0.0.1")' >/dev/null
+
       - name: Check production port bindings for source and release installs
         run: |
           check_ports() {

@@ -134,8 +134,9 @@ jobs:
           check_login_role
           compose exec -T postgres bash /docker-entrypoint-initdb.d/10-baseveo-users.sh
           check_login_role
-      # The self-hosted runner keeps containers and volumes between jobs: an old volume would
-      # already hold the extensions created above. Remove both even after a failure.
+      # GitHub-hosted runners start clean, but on a runner that keeps containers and volumes
+      # between jobs (as the self-hosted one does), an old volume would already hold the
+      # extensions created above. Remove both even after a failure.
       - name: Stop the stack and remove its volumes
         if: ${{ always() }}
         run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env down --volumes

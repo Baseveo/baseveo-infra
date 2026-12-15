@@ -2,7 +2,7 @@
 # Resolve a disposable configuration only. No daemon, package or registry access.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-compose=(docker compose --env-file compose/.env.example
+compose=(docker compose --env-file compose/.env.example --env-file compose/ci.env
   -f compose/docker-compose.yml -f compose/docker-compose.production.yml
   -f compose/docker-compose.release.yml)
 if BASEVEO_VERSION='' "${compose[@]}" config --quiet >/dev/null 2>&1; then

@@ -26,7 +26,7 @@ jobs:
       - name: Check bounded logs on all services, including the production proxy
         run: |
           verify_logging() {
-            docker compose --env-file compose/.env.example -f compose/docker-compose.yml "$@" config --format json |
+            docker compose --env-file compose/.env.example --env-file compose/ci.env -f compose/docker-compose.yml "$@" config --format json |
               jq -e '(.services | length > 0) and all(.services[];
                 .logging.driver == "local" and .logging.options["max-size"] == "20m" and .logging.options["max-file"] == "5")' >/dev/null
           }
@@ -45,7 +45,7 @@ jobs:
       - name: Check optional Google settings without displaying the environment
         run: |
           config() {
-            docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml --env-file compose/.env.example config --format json
+            docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml --env-file compose/.env.example --env-file compose/ci.env config --format json
           }
           config | jq -e '(.services.auth.environment | [.PUBLIC_URL, .OAUTH_GOOGLE_CLIENT_ID, .OAUTH_GOOGLE_CLIENT_SECRET]) == ["", "", ""]' >/dev/null
           export SITE_URL=https://app.example.com PUBLIC_URL=https://api.example.com
@@ -58,13 +58,22 @@ jobs:
           ' >/dev/null
       # Checks the file and its variables with the example values; the service repos are not
       # cloned, so nothing is built.
-      - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example config --quiet --no-path-resolution
-      - run: docker compose --file compose/docker-compose.yml --file compose/docker-compose.production.yml --env-file compose/.env.example config --quiet --no-path-resolution
+      - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env config --quiet --no-path-resolution
+      - run: docker compose --file compose/docker-compose.yml --file compose/docker-compose.production.yml --env-file compose/.env.example --env-file compose/ci.env config --quiet --no-path-resolution
+      - name: Refuse to start from the unedited example file
+        run: |
+          for overlay in "" "--file compose/docker-compose.production.yml"; do
+            # shellcheck disable=SC2086 # the overlay is either empty or two words
+            if docker compose --file compose/docker-compose.yml $overlay --env-file compose/.env.example config --quiet --no-path-resolution 2>/dev/null; then
+              echo "compose/.env.example resolves without its required values" >&2
+              exit 1
+            fi
+          done
 
       - name: Check production port bindings for source and release installs
         run: |
           check_ports() {
-            docker compose --env-file compose/.env.example -f compose/docker-compose.yml -f compose/docker-compose.production.yml "$@" config --format json |
+            docker compose --env-file compose/.env.example --env-file compose/ci.env -f compose/docker-compose.yml -f compose/docker-compose.production.yml "$@" config --format json |
               jq -e --arg port "${POSTGRES_LOCAL_PORT:-5432}" '
                 (.services.postgres.ports | length == 1 and
                   (.[0] | .host_ip == "127.0.0.1" and .published == $port and .target == 5432 and .protocol == "tcp"))
@@ -92,9 +101,9 @@ jobs:
           persist-credentials: false
       # Starts the stack's Postgres alone, with its image and settings, then enables and uses
       # every extension the image ships.
-      - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example up --build --wait postgres
+      - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env up --build --wait postgres
       - run: >-
-          docker compose --file compose/docker-compose.yml --env-file compose/.env.example
+          docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env
           exec -T postgres psql -v ON_ERROR_STOP=1 -U baseveo -d baseveo
           -c 'CREATE EXTENSION vector'
           -c 'CREATE EXTENSION pg_cron'
@@ -109,7 +118,7 @@ jobs:
       # already hold the extensions created above. Remove both even after a failure.
       - name: Stop the stack and remove its volumes
         if: ${{ always() }}
-        run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example down --volumes
+        run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env down --volumes
 
   backup:
     # The VPS runner only while the repository is private: a public repository takes pull requests
@@ -126,7 +135,7 @@ jobs:
           # A randomly named Compose project, so that this job never touches the containers of another one.
           export COMPOSE_PROJECT_NAME="restore-$(cat /proc/sys/kernel/random/uuid)"
           export COMPOSE_FILE=compose/docker-compose.yml:compose/docker-compose.restore-test.yml
-          cp compose/.env.example compose/.env
+          cat compose/.env.example compose/ci.env > compose/.env
           trap 'docker compose down --volumes' EXIT
           docker compose up --build --wait postgres
           docker compose create storage

@@ -87,7 +87,9 @@ services:
       JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
       # Encrypts the TOTP secrets of second factors; empty turns them off.
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
-      # true opens POST /auth/v1/anonymous.
+      # false: only invitations and the admin routes create users.
+      SIGNUP_ENABLED: ${SIGNUP_ENABLED:-true}
+      # true opens POST /auth/v1/anonymous; needs SIGNUP_ENABLED=true.
       ANONYMOUS_SIGN_IN_ENABLED: ${ANONYMOUS_SIGN_IN_ENABLED:-false}
       # Application page that email links open; required with SMTP_HOST.
       PUBLIC_URL: ${PUBLIC_URL:-}

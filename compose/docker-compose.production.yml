@@ -1,7 +1,7 @@
 # Production overlay, on top of docker-compose.yml:
 #   docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml up --build -d
-# Caddy terminates TLS for BASEVEO_DOMAIN and is the only publicly reachable service: it sends the API
-# routes to the gateway and everything else to Studio, behind the dashboard password.
+# Caddy terminates TLS and is the only publicly reachable service: it sends the public API routes of
+# BASEVEO_DOMAIN to the gateway, and STUDIO_DOMAIN to Studio, behind the dashboard password.
 # Every service restarts with the server. Guide:
 # https://baseveo.com/docs/self-hosting/production/
 
@@ -16,6 +16,7 @@ services:
     image: caddy:2
     environment:
       BASEVEO_DOMAIN: ${BASEVEO_DOMAIN:?set BASEVEO_DOMAIN in compose/.env}
+      STUDIO_DOMAIN: ${STUDIO_DOMAIN:?set STUDIO_DOMAIN in compose/.env}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in compose/.env}
       # Required, so that Studio is never served without a password: anyone who has it has full
       # control of the database.
@@ -48,7 +49,7 @@ services:
     environment:
       # Studio's API refuses any other host name, so that a domain pointed at this server
       # cannot use it.
-      STUDIO_ALLOWED_HOSTS: ${BASEVEO_DOMAIN:?set BASEVEO_DOMAIN in compose/.env}
+      STUDIO_ALLOWED_HOSTS: ${STUDIO_DOMAIN:?set STUDIO_DOMAIN in compose/.env}
     networks:
       - default
       - dashboard

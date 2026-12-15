@@ -15,9 +15,7 @@ concurrency:
 
 jobs:
   logging:
-    # The VPS runner only while the repository is private: a public repository takes pull requests
-    # from anyone, so its jobs run on GitHub-hosted runners (Baseveo/.github#6).
-    runs-on: ${{ github.event.repository.private && 'self-hosted' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,9 +32,7 @@ jobs:
           verify_logging -f compose/docker-compose.production.yml
 
   compose:
-    # The VPS runner only while the repository is private: a public repository takes pull requests
-    # from anyone, so its jobs run on GitHub-hosted runners (Baseveo/.github#6).
-    runs-on: ${{ github.event.repository.private && 'self-hosted' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,9 +93,7 @@ jobs:
       - run: bash compose/check-caddy.sh
 
   postgres:
-    # The VPS runner only while the repository is private: a public repository takes pull requests
-    # from anyone, so its jobs run on GitHub-hosted runners (Baseveo/.github#6).
-    runs-on: ${{ github.event.repository.private && 'self-hosted' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,9 +141,7 @@ jobs:
         run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env down --volumes
 
   backup:
-    # The VPS runner only while the repository is private: a public repository takes pull requests
-    # from anyone, so its jobs run on GitHub-hosted runners (Baseveo/.github#6).
-    runs-on: ${{ github.event.repository.private && 'self-hosted' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

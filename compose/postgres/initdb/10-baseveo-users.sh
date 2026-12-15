@@ -7,6 +7,12 @@
 #   baseveo_auth      auth. Owns the auth schema and nothing else: no other service reads it.
 #   baseveo_realtime  realtime. Acts as baseveo_api, plus the REPLICATION attribute that
 #                     logical replication needs; baseveo_api does not get it.
+#   baseveo_authenticator
+#                     the requests of rest, storage and realtime. NOINHERIT and a member of
+#                     the three request roles only: a RESET ROLE in a project's policy or
+#                     function returns to it, never to baseveo_api. rest, storage and realtime
+#                     check this at start-up. baseveo_api and baseveo_realtime only run their
+#                     migrations and the services' own queries.
 #
 # The postgres image runs this once, on an empty volume. Every step is idempotent, so the same
 # script upgrades a volume created before these users existed, and sets their passwords again
@@ -16,11 +22,13 @@ set -euo pipefail
 : "${API_DB_PASSWORD:?API_DB_PASSWORD is required}"
 : "${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD is required}"
 : "${REALTIME_DB_PASSWORD:?REALTIME_DB_PASSWORD is required}"
+: "${AUTHENTICATOR_DB_PASSWORD:?AUTHENTICATOR_DB_PASSWORD is required}"
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 \getenv api_password API_DB_PASSWORD
 \getenv auth_password AUTH_DB_PASSWORD
 \getenv realtime_password REALTIME_DB_PASSWORD
+\getenv authenticator_password AUTHENTICATOR_DB_PASSWORD
 \getenv database POSTGRES_DB
 
 BEGIN;
@@ -36,13 +44,18 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'service_role')
 \gexec
 
 SELECT format('CREATE ROLE %I', name)
-FROM unnest(ARRAY['baseveo_api', 'baseveo_auth', 'baseveo_realtime']) AS name
+FROM unnest(ARRAY['baseveo_api', 'baseveo_auth', 'baseveo_realtime', 'baseveo_authenticator']) AS name
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name)
 \gexec
 -- Attributes are set on every run, so an upgraded or hand-edited user ends up the same.
 ALTER ROLE baseveo_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'api_password';
 ALTER ROLE baseveo_auth LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'auth_password';
 ALTER ROLE baseveo_realtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION NOBYPASSRLS PASSWORD :'realtime_password';
+ALTER ROLE baseveo_authenticator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'authenticator_password';
+
+-- The requests of rest, storage and realtime switch from baseveo_authenticator to one of these,
+-- and can reach nothing else.
+GRANT anon, authenticated, service_role TO baseveo_authenticator;
 
 -- The migrations of rest, storage and realtime run GRANT anon, authenticated, service_role TO
 -- CURRENT_USER, which needs the admin option.

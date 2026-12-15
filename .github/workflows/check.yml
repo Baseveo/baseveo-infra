@@ -120,6 +120,26 @@ jobs:
           -c "SELECT cron.schedule('check', '* * * * *', 'SELECT 1')"
           -c 'SELECT count(*) FROM pg_stat_statements'
           -c 'SELECT gen_random_uuid(), uuid_generate_v4()'
+      # The services refuse to serve requests from a user that can reach more than the three
+      # request roles: check that the init script creates exactly that, also when run again.
+      - name: Check the login role requests run from
+        run: |
+          set -euo pipefail
+          compose() {
+            docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env "$@"
+          }
+          check_login_role() {
+            compose exec -T postgres psql -X -At -v ON_ERROR_STOP=1 -U baseveo -d baseveo -c "
+              SELECT login.rolcanlogin AND NOT login.rolinherit AND NOT login.rolsuper AND NOT login.rolbypassrls
+                     AND NOT login.rolreplication AND NOT login.rolcreaterole AND NOT login.rolcreatedb
+                     AND ARRAY(SELECT other.rolname::text FROM pg_roles AS other
+                               WHERE other.oid <> login.oid AND pg_has_role(login.oid, other.oid, 'MEMBER')
+                               ORDER BY 1) = ARRAY['anon', 'authenticated', 'service_role']
+              FROM pg_roles AS login WHERE login.rolname = 'baseveo_authenticator'" | grep -qx t
+          }
+          check_login_role
+          compose exec -T postgres bash /docker-entrypoint-initdb.d/10-baseveo-users.sh
+          check_login_role
       # The self-hosted runner keeps containers and volumes between jobs: an old volume would
       # already hold the extensions created above. Remove both even after a failure.
       - name: Stop the stack and remove its volumes

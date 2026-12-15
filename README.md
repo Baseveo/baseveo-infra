@@ -30,10 +30,10 @@ cp compose/.env.example compose/.env
 chmod 600 compose/.env
 ```
 
-Fill in the empty values of `compose/.env`: the stack refuses to start while a required one is empty, and the gateway, Studio and the services refuse any key or secret containing `change-me`. Use `openssl rand -hex 24` for `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD` and `REALTIME_DB_PASSWORD` (they go into a URL), `openssl rand -base64 48` for `ANON_KEY`, `SERVICE_ROLE_KEY` and the five `*_SERVICE_SECRET`. These commands fill in each one that is still empty:
+Fill in the empty values of `compose/.env`: the stack refuses to start while a required one is empty, and the gateway, Studio and the services refuse any key or secret containing `change-me`. Use `openssl rand -hex 24` for `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD`, `REALTIME_DB_PASSWORD` and `AUTHENTICATOR_DB_PASSWORD` (they go into a URL), `openssl rand -base64 48` for `ANON_KEY`, `SERVICE_ROLE_KEY` and the five `*_SERVICE_SECRET`. These commands fill in each one that is still empty:
 
 ```bash
-for name in POSTGRES_PASSWORD API_DB_PASSWORD AUTH_DB_PASSWORD REALTIME_DB_PASSWORD; do
+for name in POSTGRES_PASSWORD API_DB_PASSWORD AUTH_DB_PASSWORD REALTIME_DB_PASSWORD AUTHENTICATOR_DB_PASSWORD; do
   sed -i "s|^$name=$|$name=$(openssl rand -hex 24)|" compose/.env
 done
 for name in ANON_KEY SERVICE_ROLE_KEY AUTH_SERVICE_SECRET REST_SERVICE_SECRET \
@@ -108,17 +108,18 @@ Leave the Google settings empty to keep the provider off. To enable it in Compos
 
 ## Postgres users
 
-No service connects as a superuser. On first start, on an empty volume, `compose/postgres/initdb/10-baseveo-users.sh` creates the `anon`, `authenticated` and `service_role` roles, then three users:
+No service connects as a superuser. On first start, on an empty volume, `compose/postgres/initdb/10-baseveo-users.sh` creates the `anon`, `authenticated` and `service_role` roles, then four users:
 
-- `baseveo_api` (rest, storage, meta): owner of the database, and therefore of the `public` schema and of what Studio creates there. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs.
+- `baseveo_authenticator` (requests of rest, storage and realtime): `NOINHERIT`, a member of `anon`, `authenticated` and `service_role` only, owning nothing. Each request switches from it to the caller's role, so a `RESET ROLE` in a project's policy or function returns to it, and never to the owner of the project's tables. The three services check these attributes at start-up and refuse to serve otherwise.
+- `baseveo_api` (meta; migrations of rest and storage, and storage's own queries): owner of the database, and therefore of the `public` schema and of what Studio creates there. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs.
 - `baseveo_auth` (auth): owner of the `auth` schema only.
-- `baseveo_realtime` (realtime): acts as `baseveo_api`, with the additional `REPLICATION` attribute that logical replication requires.
+- `baseveo_realtime` (migrations and change stream of realtime): acts as `baseveo_api`, with the additional `REPLICATION` attribute that logical replication requires.
 
 The `baseveo` superuser (`POSTGRES_PASSWORD`) is only used by this script and for administration.
 
 ### Upgrading a volume created before these users
 
-On an existing volume, Postgres does not rerun its initialization scripts. Add the three passwords to `compose/.env`, then, with the stack stopped except Postgres:
+On an existing volume, Postgres does not rerun its initialization scripts. Add the missing passwords to `compose/.env` (`AUTHENTICATOR_DB_PASSWORD` for a volume created before `baseveo_authenticator`), then, with the stack stopped except Postgres:
 
 ```bash
 docker compose -f compose/docker-compose.yml up -d postgres

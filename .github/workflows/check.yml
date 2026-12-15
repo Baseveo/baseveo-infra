@@ -94,6 +94,7 @@ jobs:
           done
 
       - run: bash compose/check-release.sh
+      - run: bash compose/check-caddy.sh
 
   postgres:
     # The VPS runner only while the repository is private: a public repository takes pull requests

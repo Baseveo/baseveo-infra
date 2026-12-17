@@ -1,0 +1,81 @@
+name: release-postgres
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Approved version including the v prefix
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-postgres
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      approval: ${{ steps.qualification.outputs.approval }}
+      candidate: ${{ steps.qualification.outputs.candidate }}
+    steps:
+      - name: Verify signed release qualification
+        id: qualification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.BASEVEO_QUALIFICATION_READ_TOKEN || github.token }}
+          BASEVEO_QUALIFICATION_KEY: ${{ vars.BASEVEO_QUALIFICATION_KEY }}
+          BASEVEO_REVIEW_KEY: ${{ vars.BASEVEO_REVIEW_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          verifier=$(mktemp)
+          gh api repos/Baseveo/.github/git/blobs/9534c2ad0fb19b96e2c3581e3cb34c32bff18007 --jq .content | base64 --decode > "$verifier"
+          echo "e0f33817921293747f5e13f0144b51bbf57ca041d688ba38162d4f82f4780101  $verifier" | sha256sum --check --status
+          python3 -I "$verifier" -- postgres "$VERSION"
+
+  publish:
+    needs: authorize
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify signed release qualification
+        id: qualification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.BASEVEO_QUALIFICATION_READ_TOKEN || github.token }}
+          BASEVEO_QUALIFICATION_KEY: ${{ vars.BASEVEO_QUALIFICATION_KEY }}
+          BASEVEO_REVIEW_KEY: ${{ vars.BASEVEO_REVIEW_KEY }}
+          VERSION: ${{ inputs.version }}
+          APPROVAL: ${{ needs.authorize.outputs.approval }}
+        run: |
+          verifier=$(mktemp)
+          gh api repos/Baseveo/.github/git/blobs/9534c2ad0fb19b96e2c3581e3cb34c32bff18007 --jq .content | base64 --decode > "$verifier"
+          echo "e0f33817921293747f5e13f0144b51bbf57ca041d688ba38162d4f82f4780101  $verifier" | sha256sum --check --status
+          python3 -I "$verifier" --expected "$APPROVAL" -- postgres "$VERSION"
+      - name: Promote the qualified multi-platform index
+        env:
+          DIGEST: ${{ steps.qualification.outputs.digest }}
+          VERSION: ${{ inputs.version }}
+          IMAGE: ghcr.io/baseveo/baseveo-postgres
+        shell: bash
+        run: |
+          source="$IMAGE@sha256:$DIGEST"
+          docker buildx imagetools inspect "$source" --raw |
+            jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | contains(["amd64","arm64"])'
+          tags=(-t "$IMAGE:$VERSION")
+          if [[ "$VERSION" != *-* ]]; then tags+=(-t "$IMAGE:latest"); fi
+          docker buildx imagetools create "${tags[@]}" "$source"

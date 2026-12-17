@@ -167,6 +167,9 @@ def check_protected(version, project):
     if sql(version, project, "SELECT count(*) FROM pg_proc WHERE pronamespace = 'baseveo'::regnamespace "
                              "AND proowner <> 'baseveo_platform'::regrole") != "0":
         raise RuntimeError("a helper does not belong to baseveo_platform")
+    for role in ("baseveo_platform", "baseveo_auth", "baseveo_realtime"):
+        if sql(version, project, "SHOW search_path", role=role) != "pg_catalog, pg_temp":
+            raise RuntimeError(f"{role} takes the search_path of the database")
     # What Studio and db push run as.
     sql(version, project, "ALTER TABLE storage.objects ADD COLUMN extra text", role="baseveo_api",
         refused="internal object")

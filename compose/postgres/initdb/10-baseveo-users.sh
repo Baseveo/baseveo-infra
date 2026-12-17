@@ -19,6 +19,9 @@
 #                     check this at start-up. baseveo_api and baseveo_realtime only run their
 #                     migrations and the services' own queries.
 #
+# baseveo_platform, baseveo_auth and baseveo_realtime resolve names only in pg_catalog, whatever
+# search_path baseveo_api, the owner of the database, sets on it.
+#
 # CREATE POLICY needs the table's owner, so the policy tables stay with baseveo_api. The
 # baseveo_guard event triggers refuse any other change to an object in an internal schema, and
 # to the realtime publication, unless it comes from a superuser or from baseveo_platform: db
@@ -65,6 +68,14 @@ ALTER ROLE baseveo_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION N
 ALTER ROLE baseveo_auth LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'auth_password';
 ALTER ROLE baseveo_realtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION NOBYPASSRLS PASSWORD :'realtime_password';
 ALTER ROLE baseveo_authenticator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'authenticator_password';
+-- baseveo_api owns the database, so ALTER DATABASE SET search_path is its to change, and so are
+-- the functions of the public schema, which win over pg_catalog's on an implicit cast. The
+-- services name all their objects with their schema: their own sessions look only in pg_catalog,
+-- and a setting on the role wins over the database's. Only a superuser or CREATEROLE changes it.
+-- The request sessions keep the database's search_path: they run the project's own code.
+ALTER ROLE baseveo_platform SET search_path = pg_catalog, pg_temp;
+ALTER ROLE baseveo_auth SET search_path = pg_catalog, pg_temp;
+ALTER ROLE baseveo_realtime SET search_path = pg_catalog, pg_temp;
 
 -- The requests of rest, storage and realtime switch from baseveo_authenticator to one of these,
 -- and can reach nothing else.

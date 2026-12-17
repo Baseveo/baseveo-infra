@@ -129,8 +129,9 @@ SELECT
     pg_has_role('baseveo_realtime', 'baseveo_platform', 'USAGE'),
     (SELECT array_agg(member::regrole::text ORDER BY member::regrole::text) FROM pg_auth_members
      WHERE roleid = 'baseveo_platform'::regrole) = ARRAY['baseveo_realtime'],
-    (SELECT setconfig FROM pg_db_role_setting WHERE setrole = 'baseveo_realtime'::regrole AND setdatabase = 0)
-        = ARRAY['role=baseveo_platform'],
+    (SELECT array_agg(setting ORDER BY setting) FROM pg_db_role_setting, unnest(setconfig) AS setting
+     WHERE setrole = 'baseveo_realtime'::regrole AND setdatabase = 0)
+        = ARRAY['role=baseveo_platform', 'search_path=pg_catalog, pg_temp'],
     (SELECT count(*) FROM pg_event_trigger WHERE evtname LIKE 'baseveo\_guard\_%' AND evtenabled = 'A') = 2
 FROM pg_roles AS platform WHERE platform.rolname = 'baseveo_platform'
 SQL
@@ -208,15 +209,40 @@ SQL
   [[ $(sql baseveo <<< "SELECT name FROM storage.objects") == kept ]] || fail "storage rows changed"
 }
 
+# baseveo_api owns the database, so it can set the search_path of every session that does not set
+# its own, and put functions in public that beat pg_catalog's on an implicit cast. The service users
+# must never resolve a name there: the request sessions keep the project's path, which runs its code.
+check_search_path() {
+  local role
+  allowed baseveo_api <<'SQL'
+ALTER DATABASE baseveo SET search_path = public, pg_catalog;
+CREATE FUNCTION public.lower(character varying) RETURNS text LANGUAGE sql AS $$ SELECT 'trapped' $$;
+SQL
+  for role in baseveo_platform baseveo_realtime baseveo_auth; do
+    [[ $(sql "$role" <<< 'SHOW search_path') == 'pg_catalog, pg_temp' ]] ||
+      fail "$role takes the search_path of the database"
+    [[ $(sql "$role" <<< "SELECT lower('X'::character varying)") == x ]] ||
+      fail "$role runs a function of baseveo_api"
+  done
+  [[ $(sql baseveo_authenticator <<< 'SHOW search_path') == 'public, pg_catalog' ]] ||
+    fail "request sessions lost the project's search_path"
+  allowed baseveo_api <<'SQL'
+ALTER DATABASE baseveo RESET search_path;
+DROP FUNCTION public.lower(character varying);
+SQL
+}
+
 echo "check-roles: fresh volume"
 compose up --build --wait --quiet-pull postgres >/dev/null
 check_roles
 create_service_objects baseveo_platform
 hand_policy_tables_to_owner
 check_guard
+check_search_path
 run_users_script
 check_roles
 check_guard
+check_search_path
 
 echo "check-roles: upgrade of a volume created before baseveo_platform"
 compose down --volumes >/dev/null
@@ -258,7 +284,9 @@ expected="baseveo=baseveo_platform baseveo.user_id()=baseveo_platform baseveo_re
 after=$(sql baseveo <<< "SELECT relacl FROM pg_class WHERE oid = 'storage.objects'::regclass")
 [[ $before == "$after" ]] || fail "privileges changed on upgrade: $before / $after"
 check_guard
+check_search_path
 run_users_script
 check_roles
 check_guard
+check_search_path
 echo "check-roles: passed"

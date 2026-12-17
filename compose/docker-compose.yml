@@ -23,6 +23,7 @@ services:
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?set AUTH_DB_PASSWORD in compose/.env}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?set REALTIME_DB_PASSWORD in compose/.env}
       AUTHENTICATOR_DB_PASSWORD: ${AUTHENTICATOR_DB_PASSWORD:?set AUTHENTICATOR_DB_PASSWORD in compose/.env}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?set PLATFORM_DB_PASSWORD in compose/.env}
     # Logical replication feeds the realtime service. pg_stat_statements and pg_cron must be
     # loaded at start to be enabled; pg_cron runs its jobs in the baseveo database.
     command:
@@ -116,10 +117,10 @@ services:
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${REST_SERVICE_SECRET:?set REST_SERVICE_SECRET in compose/.env}
       # Requests run from baseveo_authenticator, which can only switch to anon, authenticated
-      # and service_role; the owner of the database only runs the migrations. Both users are
-      # created by initdb/10-baseveo-users.sh.
+      # and service_role; baseveo_platform, owner of the internal schemas, only runs the
+      # migrations. Both users are created by initdb/10-baseveo-users.sh.
       DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
-      OWNER_DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_platform:${PLATFORM_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy
@@ -148,10 +149,10 @@ services:
       PORT: "8004"
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${STORAGE_SERVICE_SECRET:?set STORAGE_SERVICE_SECRET in compose/.env}
-      # Caller work runs from baseveo_authenticator; the owner runs the migrations and the
-      # service's own queries.
+      # Caller work runs from baseveo_authenticator; baseveo_platform, owner of the internal
+      # schemas, runs the migrations and the service's own queries.
       DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
-      OWNER_DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_platform:${PLATFORM_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       STORAGE_PATH: /data
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-52428800}
     volumes:

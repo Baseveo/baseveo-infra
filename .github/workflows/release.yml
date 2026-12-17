@@ -16,8 +16,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      approval: ${{ steps.qualification.outputs.approval }}
+      candidate: ${{ steps.qualification.outputs.candidate }}
+    steps:
+      - name: Verify signed release qualification
+        id: qualification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.BASEVEO_QUALIFICATION_READ_TOKEN || github.token }}
+          BASEVEO_QUALIFICATION_KEY: ${{ vars.BASEVEO_QUALIFICATION_KEY }}
+          BASEVEO_REVIEW_KEY: ${{ vars.BASEVEO_REVIEW_KEY }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          verifier=$(mktemp)
+          gh api repos/Baseveo/.github/git/blobs/9534c2ad0fb19b96e2c3581e3cb34c32bff18007 --jq .content | base64 --decode > "$verifier"
+          echo "e0f33817921293747f5e13f0144b51bbf57ca041d688ba38162d4f82f4780101  $verifier" | sha256sum --check --status
+          python3 -I "$verifier" -- platform "$VERSION"
+
   # The only job: there is nothing to build.
   notes:
+    environment: release
+    needs: authorize
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -28,6 +51,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify signed release qualification
+        id: qualification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.BASEVEO_QUALIFICATION_READ_TOKEN || github.token }}
+          BASEVEO_QUALIFICATION_KEY: ${{ vars.BASEVEO_QUALIFICATION_KEY }}
+          BASEVEO_REVIEW_KEY: ${{ vars.BASEVEO_REVIEW_KEY }}
+          VERSION: ${{ github.ref_name }}
+          APPROVAL: ${{ needs.authorize.outputs.approval }}
+        run: |
+          verifier=$(mktemp)
+          gh api repos/Baseveo/.github/git/blobs/9534c2ad0fb19b96e2c3581e3cb34c32bff18007 --jq .content | base64 --decode > "$verifier"
+          echo "e0f33817921293747f5e13f0144b51bbf57ca041d688ba38162d4f82f4780101  $verifier" | sha256sum --check --status
+          python3 -I "$verifier" --expected "$APPROVAL" -- platform "$VERSION"
       - uses: Baseveo/.github/actions/release-notes@66a8799f754b8c34312f24813d2266fda6dfb953 # main, 2026-12-14
         with:
           token: ${{ github.token }}

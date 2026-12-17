@@ -1,6 +1,7 @@
 # Test-only placeholder so Compose can create the storage volume without a
-# private application image. The job never starts this service.
+# private application image. Keep it idle when testing stop and restart.
 services:
   storage:
     build: !reset null
     image: postgres:18
+    entrypoint: ["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"]

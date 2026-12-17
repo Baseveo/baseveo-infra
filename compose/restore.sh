@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Restores a folder written by compose/backup.sh into a stopped Baseveo Compose stack whose
-# volumes do not exist yet, for example on a new server, or after `docker compose down -v`.
+# volumes do not exist yet, for example on a new server.
 #
-#   compose/restore.sh <folder>
+#   compose/restore.sh [--check] <folder>
 #
 # compose/.env must be the one of the backed-up stack, or at least keep its JWT and
 # MFA_ENCRYPTION_KEY values (see the guide). Postgres creates its users from compose/.env, then
@@ -11,43 +11,90 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-# COMPOSE_FILE, when set, names the Compose files of the stack, for example with the
-# production overlay or a file of your own; otherwise the base file.
-if [ -n "${COMPOSE_FILE:-}" ]; then
-  compose=(docker compose)
-else
-  compose=(docker compose --file "$here/docker-compose.yml")
+source "$here/volumes.sh"
+check_only=false
+if [[ ${1:-} == --check ]]; then
+  check_only=true
+  shift
 fi
-project=${COMPOSE_PROJECT_NAME:-baseveo}
-source=${1:?usage: compose/restore.sh <backup folder>}
-
-(cd "$source" && sha256sum --check --quiet SHA256SUMS)
-
-if [ -n "$("${compose[@]}" ps --quiet)" ]; then
-  echo "restore: stop the stack first: docker compose ... down" >&2
+if [[ $# != 1 || -z $1 ]]; then
+  echo "usage: compose/restore.sh [--check] <backup folder>" >&2
   exit 1
 fi
-for volume in postgres-data storage-data; do
-  if docker volume inspect "${project}_$volume" >/dev/null 2>&1; then
-    echo "restore: the volume ${project}_$volume already exists; remove it (docker volume rm) once you are sure nothing in it is needed" >&2
+source=$1
+
+exec 9<"$here"
+flock -n 9 || { echo "restore: another operation is in progress" >&2; exit 1; }
+resolve_volumes
+# Recompute the exact manifest. A truncated list can pass sha256sum --check.
+payload=storage.tar
+other=storage.disabled
+if [[ $storage_volume == - ]]; then
+  payload=storage.disabled
+  other=storage.tar
+fi
+if ! (cd -- "$source" &&
+      [[ ! -e $other && -s database.dump && -s $payload && -f SHA256SUMS &&
+         -f database.dump && -f $payload && ! -L database.dump && ! -L $payload && ! -L SHA256SUMS ]] &&
+      sha256sum database.dump "$payload" | cmp -s - SHA256SUMS); then
+  echo "restore: invalid backup or mismatched Storage profile; check both payloads and SHA256SUMS" >&2
+  exit 1
+fi
+containers=$("${compose[@]}" ps --all --quiet)
+if [[ -n $containers ]]; then
+  echo "restore: remove the stack containers first: docker compose ... down" >&2
+  exit 1
+fi
+printf 'Project: %s\nPostgres: %s\nStorage: %s\n' "$project" "$postgres_volume" "$storage_volume"
+check_volumes restore
+if [[ $check_only == true ]]; then
+  exit 0
+fi
+if [[ $storage_volume != - ]]; then
+  image=$("${compose[@]}" config --images postgres)
+fi
+
+# Docker create succeeds even when the name was claimed after the list.
+# Verify ownership before allowing any container to write to either volume.
+reservation=$(cat /proc/sys/kernel/random/uuid)
+reserve_volume() {
+  local owner
+  docker volume create --label "com.docker.compose.project=$project" \
+    --label "com.docker.compose.volume=$1" --label "baseveo.restore=$reservation" "$2" >/dev/null
+  owner=$(docker volume inspect --format '{{index .Labels "baseveo.restore"}}' "$2")
+  if [[ $owner != "$reservation" ]]; then
+    echo "restore: volume $2 was claimed by another operation" >&2
     exit 1
   fi
-done
-image=$("${compose[@]}" config --images postgres)
+}
+reserve_volume "$postgres_key" "$postgres_volume"
+if [[ $storage_volume != - ]]; then
+  reserve_volume "$storage_key" "$storage_volume"
+fi
+"${compose[@]}" create "${services_to_create[@]}"
+check_mounts
 
 echo "restore: database"
 # A new volume: the image runs initdb/10-baseveo-users.sh, which creates the roles and users.
-"${compose[@]}" up --detach --wait postgres
+stop_postgres() {
+  if ! "${compose[@]}" stop postgres; then
+    echo "restore: failed to stop Postgres; check docker compose ps" >&2
+    exit 1
+  fi
+}
+trap stop_postgres EXIT
+"${compose[@]}" up --detach --wait --no-recreate postgres
 # --clean drops what the init script created (the empty auth schema) before the dump recreates
 # it; one transaction, so a failure leaves an empty database rather than half of one.
 "${compose[@]}" exec -T postgres pg_restore --username baseveo --dbname baseveo \
   --clean --if-exists --single-transaction --exit-on-error <"$source/database.dump"
 
-echo "restore: storage files"
-# Creates the storage volume without starting the service.
-"${compose[@]}" create storage
-docker run --rm --interactive --volume "${project}_storage-data:/data" "$image" \
-  tar --extract --file - --directory /data --same-owner <"$source/storage.tar"
+if [[ $storage_volume != - ]]; then
+  echo "restore: storage files"
+  docker run --rm --interactive --volumes-from "$storage_container" "$image" \
+    tar --extract --file - --directory /data --same-owner <"$source/storage.tar"
+fi
 
-"${compose[@]}" stop postgres
+trap - EXIT
+stop_postgres
 echo "restore: done; start the stack as usual (docker compose ... up -d)"

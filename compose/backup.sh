@@ -12,21 +12,24 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-# COMPOSE_FILE, when set, names the Compose files of the stack, for example with the
-# production overlay or a file of your own; otherwise the base file.
-if [ -n "${COMPOSE_FILE:-}" ]; then
-  compose=(docker compose)
-else
-  compose=(docker compose --file "$here/docker-compose.yml")
-fi
-project=${COMPOSE_PROJECT_NAME:-baseveo}
+source "$here/volumes.sh"
 target=${1:-backups/$(date -u +%Y%m%dT%H%M%SZ)}
 
-if [ -e "$target" ] && [ -n "$(ls -A "$target")" ]; then
-  echo "backup: $target is not empty" >&2
-  exit 1
+# Serialize operations in this checkout, including the interval while Storage is stopped.
+exec 9<"$here"
+flock -n 9 || { echo "backup: another operation is in progress" >&2; exit 1; }
+resolve_volumes
+check_volumes backup
+if [[ -e $target ]]; then
+  contents=$(ls -A -- "$target")
+  if [[ -n $contents ]]; then
+    echo "backup: $target is not empty" >&2
+    exit 1
+  fi
 fi
-if [ -z "$("${compose[@]}" ps --quiet --status running postgres)" ]; then
+check_mounts
+postgres=$("${compose[@]}" ps --quiet --status running postgres)
+if [[ -z $postgres ]]; then
   echo "backup: postgres is not running" >&2
   exit 1
 fi
@@ -34,19 +37,108 @@ fi
 image=$("${compose[@]}" config --images postgres)
 
 umask 077
-mkdir -p "$target"
+mkdir -p -- "$target"
 
-if [ -n "$("${compose[@]}" ps --quiet --status running storage)" ]; then
-  "${compose[@]}" stop storage
-  trap '"${compose[@]}" start storage' EXIT
+# A running container or /healthz alone cannot confirm a database-backed read.
+# Pass the internal header over stdin, never in arguments or diagnostics.
+storage_ready() {
+  docker inspect --format '{{json .Config.Env}}' "$storage_container" |
+    jq -er '.[] | select(startswith("GATEWAY_SECRET=")) | ltrimstr("GATEWAY_SECRET=")' |
+    docker run --rm --interactive --pull never --network "container:$storage_container" \
+      --entrypoint timeout "$image" 3 bash -ec '
+      IFS= read -r secret
+      exec 3<>/dev/tcp/127.0.0.1/8004
+      printf "GET /bucket HTTP/1.1\r\nHost: storage\r\nX-Baseveo-Role: anon\r\nX-Baseveo-Gateway-Secret: %s\r\nConnection: close\r\n\r\n" "$secret" >&3
+      IFS= read -r status <&3
+      [[ $status == "HTTP/1.1 200 "* ]]
+    '
+}
+
+resume_storage() {
+  local deadline
+  if "${compose[@]}" start storage; then
+    deadline=$((SECONDS + 30))
+    until (( SECONDS >= deadline )); do
+      if storage_ready 2>/dev/null; then return 0; fi
+      sleep 1 || break
+    done
+  fi
+  echo "backup: Storage is not ready; check docker compose ps and logs, run docker compose start storage and verify a bucket read" >&2
+  return 1
+}
+
+# Defer a signal during restart until the readiness check has finished.
+finish_restart() {
+  local pending=0 result=0
+  trap 'pending=130' INT
+  trap 'pending=143' TERM
+  trap 'pending=129' HUP
+  resume=false
+  resume_storage || result=$?
+  trap - INT TERM HUP
+  if (( pending )); then
+    echo "backup: interrupted during Storage recovery" >&2
+    return "$pending"
+  fi
+  return "$result"
+}
+
+recover() {
+  local status=$?
+  trap - EXIT
+  if [[ $resume == true ]]; then
+    if ! finish_restart && (( status == 0 )); then status=1; fi
+  fi
+  exit "$status"
+}
+resume=false
+trap recover EXIT
+trap 'echo "backup: interrupted" >&2; exit 130' INT
+trap 'echo "backup: terminated" >&2; exit 143' TERM
+trap 'echo "backup: hangup" >&2; exit 129' HUP
+
+if [[ $storage_volume == - ]]; then
+  # A previous full install could leave file references behind after a profile change.
+  empty=$("${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U baseveo -d baseveo \
+    -c "SELECT to_regclass('storage.objects') IS NULL")
+  if [[ $empty != t ]]; then
+    echo "backup: Storage metadata exists; enable Storage before backing up" >&2
+    exit 1
+  fi
+else
+  storage=$("${compose[@]}" ps --quiet --status running storage)
+  if [[ -n $storage ]]; then
+    resume=true
+    "${compose[@]}" stop storage
+    state=$(docker inspect --format '{{.State.Status}}:{{.State.ExitCode}}' "$storage_container")
+    if [[ $state != exited:0 ]]; then
+      echo "backup: Storage did not report a clean shutdown ($state)" >&2
+      exit 1
+    fi
+  fi
 fi
 
 echo "backup: database"
 "${compose[@]}" exec -T postgres pg_dump --username baseveo --dbname baseveo --format custom >"$target/database.dump"
 
-echo "backup: storage files"
-docker run --rm --volume "${project}_storage-data:/data:ro" "$image" \
-  tar --create --file - --directory /data --exclude './.upload-*' . >"$target/storage.tar"
+if [[ $storage_volume == - ]]; then
+  echo 'Storage disabled' >"$target/storage.disabled"
+  payload=storage.disabled
+else
+  # Reuse the verified container mount. A named -v could recreate a vanished volume.
+  echo "backup: storage files"
+  docker run --rm --volumes-from "$storage_container:ro" "$image" \
+    tar --create --file - --directory /data --exclude './.upload-*' . >"$target/storage.tar"
+  payload=storage.tar
+fi
 
-(cd "$target" && sha256sum database.dump storage.tar >SHA256SUMS)
+if [[ $resume == true ]]; then
+  finish_restart
+fi
+if [[ ! -s $target/database.dump || ! -s $target/$payload ]]; then
+  echo "backup: empty backup payload" >&2
+  exit 1
+fi
+# Publish the completion marker atomically, only after both operations succeeded.
+(cd -- "$target" && sha256sum database.dump "$payload" >.checksums && mv .checksums SHA256SUMS)
 echo "backup: done in $target"

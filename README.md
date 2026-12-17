@@ -30,10 +30,10 @@ cp compose/.env.example compose/.env
 chmod 600 compose/.env
 ```
 
-Fill in the empty values of `compose/.env`: the stack refuses to start while a required one is empty, and the gateway, Studio and the services refuse any key or secret containing `change-me`. Use `openssl rand -hex 24` for `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD`, `REALTIME_DB_PASSWORD` and `AUTHENTICATOR_DB_PASSWORD` (they go into a URL), `openssl rand -base64 48` for `ANON_KEY`, `SERVICE_ROLE_KEY` and the five `*_SERVICE_SECRET`. These commands fill in each one that is still empty:
+Fill in the empty values of `compose/.env`: the stack refuses to start while a required one is empty, and the gateway, Studio and the services refuse any key or secret containing `change-me`. Use `openssl rand -hex 24` for `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD`, `REALTIME_DB_PASSWORD`, `AUTHENTICATOR_DB_PASSWORD` and `PLATFORM_DB_PASSWORD` (they go into a URL), `openssl rand -base64 48` for `ANON_KEY`, `SERVICE_ROLE_KEY` and the five `*_SERVICE_SECRET`. These commands fill in each one that is still empty:
 
 ```bash
-for name in POSTGRES_PASSWORD API_DB_PASSWORD AUTH_DB_PASSWORD REALTIME_DB_PASSWORD AUTHENTICATOR_DB_PASSWORD; do
+for name in POSTGRES_PASSWORD API_DB_PASSWORD AUTH_DB_PASSWORD REALTIME_DB_PASSWORD AUTHENTICATOR_DB_PASSWORD PLATFORM_DB_PASSWORD; do
   sed -i "s|^$name=$|$name=$(openssl rand -hex 24)|" compose/.env
 done
 for name in ANON_KEY SERVICE_ROLE_KEY AUTH_SERVICE_SECRET REST_SERVICE_SECRET \
@@ -108,18 +108,25 @@ Leave the Google settings empty to keep the provider off. To enable it in Compos
 
 ## Postgres users
 
-No service connects as a superuser. On first start, on an empty volume, `compose/postgres/initdb/10-baseveo-users.sh` creates the `anon`, `authenticated` and `service_role` roles, then four users:
+No service connects as a superuser. On first start, on an empty volume, `compose/postgres/initdb/10-baseveo-users.sh` creates the `anon`, `authenticated` and `service_role` roles, then five users:
 
 - `baseveo_authenticator` (requests of rest, storage and realtime): `NOINHERIT`, a member of `anon`, `authenticated` and `service_role` only, owning nothing. Each request switches from it to the caller's role, so a `RESET ROLE` in a project's policy or function returns to it, and never to the owner of the project's tables. The three services check these attributes at start-up and refuse to serve otherwise.
-- `baseveo_api` (meta; migrations of rest and storage, and storage's own queries): owner of the database, and therefore of the `public` schema and of what Studio creates there. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs.
+- `baseveo_platform` (migrations of rest and storage, and storage's own queries): owner of the internal schemas `baseveo`, `rest`, `storage` and `realtime`, of the `baseveo.*` helpers that policies call, and of the services' own tables. It is a member of `baseveo_api`, and `baseveo_realtime` is its only member.
+- `baseveo_api` (meta, the project's migrations with `baseveo db push --remote`): owner of the database, and therefore of the `public` schema and of what Studio creates there. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs. It also owns the two tables projects write policies on, `storage.objects` and `realtime.messages`, and the `baseveo_realtime` publication, since `CREATE POLICY` and `ALTER PUBLICATION ... ADD TABLE` need their owner. It is never a member of `baseveo_platform`.
 - `baseveo_auth` (auth): owner of the `auth` schema only.
-- `baseveo_realtime` (migrations and change stream of realtime): acts as `baseveo_api`, with the additional `REPLICATION` attribute that logical replication requires.
+- `baseveo_realtime` (migrations and change stream of realtime): acts as `baseveo_platform`, with the additional `REPLICATION` attribute that logical replication requires.
 
 The `baseveo` superuser (`POSTGRES_PASSWORD`) is only used by this script and for administration.
 
-### Upgrading a volume created before these users
+### Internal objects
 
-On an existing volume, Postgres does not rerun its initialization scripts. Add the missing passwords to `compose/.env` (`AUTHENTICATOR_DB_PASSWORD` for a volume created before `baseveo_authenticator`), then, with the stack stopped except Postgres:
+The script also installs the `baseveo_guard` event triggers, owned by the superuser. For every other user than a superuser and `baseveo_platform`, they refuse any change to an object in an internal schema, including the tables that `baseveo_api` owns there, and any change to the `baseveo_realtime` publication other than adding or removing tables. Projects may still create, change and drop their policies on `storage.objects` and `realtime.messages`, grant and revoke privileges on them, and comment on them. Indexes, triggers and rules on these tables are refused. So neither `baseveo db push`, nor Studio, nor an older CLI that still runs its own copy of the helpers can replace or break the platform's objects: the whole push fails and nothing is applied.
+
+These protections do not apply to a superuser: never use `POSTGRES_PASSWORD` for migrations, Studio or applications. `baseveo db push --remote` refuses to run as a superuser, as a member of `baseveo_platform`, or on a server without the guard. `baseveo_api` owns the database, so it can still drop the database itself or the project's own objects.
+
+### Upgrading an existing volume
+
+On an existing volume, Postgres does not rerun its initialization scripts. Every upgrade that adds a user or changes their rights says so in its release notes: then add the missing passwords to `compose/.env` (`PLATFORM_DB_PASSWORD` for a volume created before `baseveo_platform`, generated as above), and, with the new release's Compose files and the stack stopped except Postgres:
 
 ```bash
 docker compose -f compose/docker-compose.yml up -d postgres
@@ -127,7 +134,9 @@ docker compose -f compose/docker-compose.yml exec postgres bash /docker-entrypoi
 docker compose -f compose/docker-compose.yml up --build -d
 ```
 
-The script creates the users and transfers to them the superuser's schemas, tables, views, sequences, functions, types and publication, keeping the privileges already granted; extension objects stay with their owner. It can safely be run again, for example to change the passwords after editing them in `compose/.env`.
+The script creates the missing users, sets every password from `compose/.env`, transfers the superuser's objects to the service users and the internal schemas to `baseveo_platform`, keeping the privileges already granted and the project's policies, and installs the guard. Extension objects stay with their owner. Run it before starting the new services: they connect as `baseveo_platform` and fail until it exists. It can safely be run again, for example to replace a password after editing it in `compose/.env`: then restart the services that use it (`docker compose up -d`) so that they reconnect with the new value.
+
+Replace `BASEVEO_DB_URL` in the CI or shell that runs `baseveo db push --remote` if it used the superuser: only `baseveo_api` is accepted. Uninstall older `baseveo` binaries from developer machines and CI images after the upgrade. They cannot change the internal objects of an upgraded server, but they cannot push to it either.
 
 ## Postgres extensions
 
@@ -186,7 +195,7 @@ The data stays in the `postgres-data` and `storage-data` volumes; `down -v` dele
 
 ## Backup and restore
 
-`compose/backup.sh` writes the database (`pg_dump`) and the storage files into one folder, `backups/<date>` by default, stopping only the storage service meanwhile so that both match. `compose/restore.sh <folder>` puts them back into a stopped stack whose volumes do not exist yet, with the `compose/.env` of the backed-up stack. Schedule, off-site copies and the restore test are in the [backup guide](https://baseveo.com/docs/self-hosting/backup/).
+`compose/backup.sh` writes the database (`pg_dump`) and the storage files into one folder, `backups/<date>` by default, stopping only the storage service meanwhile so that both match. `compose/restore.sh <folder>` puts them back into a stopped stack whose volumes do not exist yet, with the `compose/.env` of the backed-up stack, then runs the users script again: a backup taken before an upgrade comes back with the current owners and guard. Schedule, off-site copies and the restore test are in the [backup guide](https://baseveo.com/docs/self-hosting/backup/).
 
 Use Linux with Bash, jq, flock, cmp and sha256sum. Run both scripts from the same directory with the same Docker context, exported `COMPOSE_FILE` and active profiles as the stack. Without that export they use `compose/docker-compose.yml`. Compose resolves the project (including `COMPOSE_PROJECT_NAME` in `compose/.env` or the shell) and any volume name overrides. Keep the configuration fixed and run one operation at a time.
 
@@ -198,7 +207,7 @@ On a fresh target, run `compose/restore.sh --check <folder>` first. Compare the 
 
 ### Isolated recovery tests
 
-Run `bash compose/check-volumes.sh` and `bash compose/check-backup-errors.sh` offline. On a disposable local Docker engine, `bash compose/check-restore.sh` builds Postgres and checks extensions, project isolation, profile changes and refusal of a running container without a working Storage API. This CI job needs no private service sources.
+Run `bash compose/check-volumes.sh` and `bash compose/check-backup-errors.sh` offline. On a disposable local Docker engine, `bash compose/check-restore.sh` builds Postgres and checks extensions, project isolation, profile changes, refusal of a running container without a working Storage API and the guard after restoring a backup taken before `baseveo_platform`. `bash compose/check-roles.sh` checks the users, the owners of the internal objects and the guard on a fresh volume and on an upgraded one. These CI jobs need no private service sources.
 
 For live qualification, use the matching Gateway, Auth and Storage checkouts alongside Infra. Use Linux with Go, Python 3, OpenSSL and an already built Baseveo Postgres image. With a local Docker daemon and a clean environment, run:
 
@@ -207,6 +216,14 @@ env -i HOME="$HOME" PATH="$PATH" bash compose/check-live.sh baseveo-postgres:lat
 ```
 
 This compiles vendored sources offline, generates disposable keys, binds only the gateway to a random loopback port and uses separate source, control and restore projects. It exercises active uploads, interrupted dumps and copies, restart failures, policies, sign-in and TOTP. Record the source revisions, image digest and results for each release rehearsal. Repeat on the actual candidate and a fresh host before release.
+
+For the upgrade from the previous release, the Rest, Realtime and CLI checkouts must also be present and hold its tag:
+
+```bash
+env -i HOME="$HOME" PATH="$PATH" bash compose/check-upgrade.sh baseveo-postgres:latest v0.10.0
+```
+
+This runs the previous release with its own services and CLI, applies a project migration with policies on `storage.objects` and `realtime.messages`, backs it up, then upgrades it in place as described above. It checks the owners and the guard, the files, rows, account and second factor, that the previous CLI is refused without any change, that the current CLI refuses a superuser and `baseveo_platform` and applies as `baseveo_api` without changing internal objects, and restores both backups on fresh installs.
 
 ## Checking the configuration
 

@@ -62,6 +62,11 @@ verify() {
   hashes "$1" > actual
   diff -u "$1.expected" actual
 }
+# baseveo_platform owns the helpers and both guard event triggers fire for every session.
+protected() {
+  test "$(sql -c "SELECT coalesce((SELECT nspowner = 'baseveo_platform'::regrole FROM pg_namespace WHERE nspname = 'baseveo'), true)
+    AND (SELECT count(*) FROM pg_event_trigger WHERE evtname LIKE 'baseveo\_guard\_%' AND evtenabled = 'A') = 2")" = t
+}
 reject() {
   if "$@" >log 2>&1 || ! grep -Fq "$expected" log; then
     echo "Expected refusal: $expected" >&2
@@ -80,6 +85,16 @@ CREATE EXTENSION pg_cron;
 CREATE TABLE items (id integer primary key, v vector(3));
 INSERT INTO items VALUES (1,'[2,0,0]'), (2,'[0,0,0]'), (3,'[1,0,0]');
 SELECT cron.schedule('restore-proof','0 0 1 1 *','SELECT 42');
+SQL
+# A server set up before baseveo_platform: no guard, and baseveo_api owns the helpers. Its
+# backup must still restore into a protected server.
+sql <<'SQL'
+DROP EVENT TRIGGER baseveo_guard_ddl;
+DROP EVENT TRIGGER baseveo_guard_drop;
+DROP SCHEMA baseveo_guard CASCADE;
+CREATE SCHEMA baseveo AUTHORIZATION baseveo_api;
+CREATE FUNCTION baseveo.user_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+ALTER FUNCTION baseveo.user_id() OWNER TO baseveo_api;
 SQL
 hashes "$primary" > "$primary.expected"
 docker compose start storage
@@ -120,6 +135,7 @@ test "$(sql -c "SELECT count(*) FROM pg_extension WHERE extname IN ('vector','pg
 test "$(sql -c "SELECT string_agg(id::text, ',' ORDER BY v <-> '[0,0,0]'::vector) FROM items")" = 2,3,1
 test "$(sql -c "SELECT count(*) FROM cron.job WHERE jobname='restore-proof' AND schedule='0 0 1 1 *' AND command='SELECT 42'")" = 1
 verify "$primary"
+protected
 export COMPOSE_PROJECT_NAME=$secondary
 image=$(docker compose config --images postgres)
 verify "$secondary"
@@ -146,5 +162,6 @@ COMPOSE_PROFILES=files expected="invalid backup" reject ./restore.sh minimal
 ./restore.sh minimal
 docker compose up --detach --wait postgres
 test "$(sql -c 'SELECT name FROM accounts')" = fixture
+protected
 sql -c 'CREATE SCHEMA storage; CREATE TABLE storage.objects(id integer)'
 expected="Storage metadata exists" reject ./backup.sh unsafe

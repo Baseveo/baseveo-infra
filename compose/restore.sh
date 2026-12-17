@@ -88,6 +88,9 @@ trap stop_postgres EXIT
 # it; one transaction, so a failure leaves an empty database rather than half of one.
 "${compose[@]}" exec -T postgres pg_restore --username baseveo --dbname baseveo \
   --clean --if-exists --single-transaction --exit-on-error <"$source/database.dump"
+# A backup taken before baseveo_platform existed restores its objects to baseveo_api and
+# leaves them unprotected: the users script hands them over and keeps the guard, as on upgrade.
+"${compose[@]}" exec -T postgres bash /docker-entrypoint-initdb.d/10-baseveo-users.sh
 
 if [[ $storage_volume != - ]]; then
   echo "restore: storage files"

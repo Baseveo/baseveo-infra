@@ -140,6 +140,10 @@ jobs:
       - name: Stop the stack and remove its volumes
         if: ${{ always() }}
         run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env down --volumes
+      # Its own randomly named project: the ownership of internal objects, the guard against
+      # db push, Studio and older CLIs, and the upgrade of a volume created before them.
+      - name: Check the internal object owners and guard
+        run: bash compose/check-roles.sh
 
   backup:
     runs-on: ubuntu-latest

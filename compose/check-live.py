@@ -15,7 +15,7 @@ import time
 settings = dict(line.split("=", 1) for line in Path(".env").read_text().splitlines()
                 if line and not line.startswith("#") and "=" in line)
 source = os.environ["COMPOSE_PROJECT_NAME"]
-control, destination = sys.argv[1:]
+control, destination, rotated = sys.argv[1:]
 credentials = {"email": "recovery@example.org", "password": secrets.token_hex(20)}
 object_path = "/storage/v1/object/backup/marker"
 
@@ -222,10 +222,84 @@ if session["user"]["id"] != json.loads(metadata.splitlines()[0])["owner"]:
     raise RuntimeError("Account identity changed")
 while int(time.time()) // 30 <= counter:
     time.sleep(0.2)
-restored = second_factor(session, factor, int(time.time()) // 30)
+counter = int(time.time()) // 30
+restored = second_factor(session, factor, counter)
 verify_files(restored)
 if request(object_path + "-active", token=restored) != contents:
     raise RuntimeError("Active upload lost on restore")
+
+
+def verify_second_factor():
+    # A TOTP code is accepted once: each verification waits for the next one.
+    global counter
+    while int(time.time()) // 30 <= counter:
+        time.sleep(0.2)
+    counter = int(time.time()) // 30
+    second_factor(request("/auth/v1/token?grant_type=password", credentials), factor, counter)
+
+
+def use_keyring(writer, *entries):
+    # The keyring file belongs to the auth user and nobody else, as the guide asks.
+    # The previous file belongs to the auth user: replace it rather than write into it.
+    keyring.unlink(missing_ok=True)
+    descriptor = os.open(keyring, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    with os.fdopen(descriptor, "w") as file:
+        file.write("".join(f"{key_id}:{key}\n" for key_id, key in entries))
+    compose("run", "--rm", "--no-deps", "--user", "0", "--entrypoint", "chown", "--volume",
+            f"{keyring}:/keyring", "postgres", "65532:65532", "/keyring")
+    os.environ["MFA_ENCRYPTION_KEY_ID"] = writer
+
+
+def restart_auth():
+    compose("up", "--pull", "never", "--no-build", "--detach", "--wait", "--force-recreate", "auth")
+    ready()
+
+
+def check_keys_hidden():
+    # The keys come from the file only: never from the configuration, the logs or an environment.
+    places = {"configuration": compose("config"), "auth logs": compose("logs", "auth")}
+    for container in compose("ps", "--all", "--quiet").split():
+        places["environment of " + container] = subprocess.check_output(
+            ["docker", "inspect", "--format", "{{json .Config.Env}}", container], text=True)
+    for place, text in places.items():
+        if legacy_key in text or new_key in text:
+            raise RuntimeError(f"An MFA key shows in the {place}")
+
+
+# Rotate the MFA key of the restored stack, reading the keys from a file, as the guide says.
+legacy_key = settings["MFA_ENCRYPTION_KEY"]
+new_key = base64.b64encode(secrets.token_bytes(32)).decode()
+keyring = Path("mfa-encryption-keys").resolve()
+os.environ.update(COMPOSE_FILE=os.environ["COMPOSE_FILE"] + ":docker-compose.mfa-keys-file.yml",
+                  MFA_ENCRYPTION_KEY="", MFA_ENCRYPTION_KEYS_HOST_FILE=str(keyring))
+use_keyring("legacy", ("legacy", legacy_key), ("2027", new_key))
+restart_auth()
+verify_second_factor()
+use_keyring("2027", ("legacy", legacy_key), ("2027", new_key))
+restart_auth()
+if "Resealed 1 factors under 2027" not in compose("run", "--rm", "auth", "mfa-keys", "rotate"):
+    raise RuntimeError("The rotation did not reseal the factor")
+if "legacy: nothing left" not in compose("run", "--rm", "auth", "mfa-keys", "status"):
+    raise RuntimeError("The legacy key is still needed after the rotation")
+verify_second_factor()
+use_keyring("2027", ("2027", new_key))
+restart_auth()
+verify_second_factor()
+check_keys_hidden()
+print("MFA key rotated from a keyring file, old key retired, keys kept out of sight", flush=True)
+
+# A backup taken before the rotation needs the old key back, and auth says so.
+os.environ["COMPOSE_PROJECT_NAME"] = rotated
+subprocess.run(["./restore.sh", "archive"], check=True)
+refused = subprocess.run(["docker", "compose", "up", "--pull", "never", "--no-build", "--detach", "--wait",
+                          "postgres", "auth"], capture_output=True, text=True)
+if not refused.returncode or "legacy: 1 factors" not in compose("logs", "auth"):
+    raise RuntimeError("Auth started without the key of a restored factor")
+use_keyring("2027", ("legacy", legacy_key), ("2027", new_key))
+start(rotated)
+verify_second_factor()
+check_keys_hidden()
+print("Backup from before the rotation refused without its key, then verified with it", flush=True)
 start(control)
 if request(object_path, admin=True) != b"control":
     raise RuntimeError("Control project changed")

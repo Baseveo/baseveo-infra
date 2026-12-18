@@ -4,8 +4,9 @@
 #
 #   compose/restore.sh [--check] <folder>
 #
-# compose/.env must be the one of the backed-up stack, or at least keep its JWT and
-# MFA_ENCRYPTION_KEY values (see the guide). Postgres creates its users from compose/.env, then
+# compose/.env must be the one of the backed-up stack, or at least keep its JWT values and every
+# MFA key in use when the backup was taken, including keys rotated out since (see the guide):
+# without one, auth refuses to start and names it. Postgres creates its users from compose/.env, then
 # the dump brings back every schema, row and privilege. The script never deletes a volume: it
 # stops if one exists. Guide: https://baseveo.com/docs/self-hosting/backup/
 set -euo pipefail

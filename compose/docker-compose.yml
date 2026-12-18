@@ -89,6 +89,11 @@ services:
       JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
       # Encrypts the TOTP secrets of second factors; empty turns them off.
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      # Other MFA keys, "ID:key" separated by commas, to rotate the key without signing anyone
+      # out; MFA_ENCRYPTION_KEY_ID names the one that encrypts. docker-compose.mfa-keys-file.yml
+      # reads them from a file instead.
+      MFA_ENCRYPTION_KEYS: ${MFA_ENCRYPTION_KEYS:-}
+      MFA_ENCRYPTION_KEY_ID: ${MFA_ENCRYPTION_KEY_ID:-}
       # false: only invitations and the admin routes create users.
       SIGNUP_ENABLED: ${SIGNUP_ENABLED:-true}
       # true opens POST /auth/v1/anonymous; needs SIGNUP_ENABLED=true.

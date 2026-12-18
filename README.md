@@ -50,6 +50,22 @@ docker run --rm $(docker build -q ../baseveo-auth) generate-signing-key
 
 `MFA_ENCRYPTION_KEY` encrypts the secrets of TOTP second factors: `openssl rand -base64 32`, or the auth service's `generate-mfa-key`. When empty, the second factor is disabled. Losing it makes every enrolled factor unusable. `ANONYMOUS_SIGN_IN_ENABLED=true` turns on anonymous sign-in.
 
+To change the MFA key without signing anyone out, follow the auth service's rotation steps: `MFA_ENCRYPTION_KEY` is the key `legacy`, `MFA_ENCRYPTION_KEYS` lists the other keys as `ID:key`, comma separated, and `MFA_ENCRYPTION_KEY_ID` names the one that encrypts. Add the new key with `MFA_ENCRYPTION_KEY_ID=legacy` and restart auth, then set `MFA_ENCRYPTION_KEY_ID` to the new ID and restart it again, then reseal the stored secrets and see what each key still protects:
+
+```bash
+docker compose -f compose/docker-compose.yml up -d auth
+docker compose -f compose/docker-compose.yml run --rm auth mfa-keys rotate
+docker compose -f compose/docker-compose.yml run --rm auth mfa-keys status
+```
+
+`rotate` can be stopped and run again: it resumes. Recovery codes cannot be resealed, so the old key stays needed until `status` shows nothing left for it. Remove it then, but keep a copy with the backups taken before the rotation: auth refuses to start when a factor or an unused recovery code needs a key it lacks, and names the key, so a restored backup needs its keys back.
+
+To keep the keys out of `compose/.env`, for example in a file written by a secret manager, add `compose/docker-compose.mfa-keys-file.yml` to the Compose files and set `MFA_ENCRYPTION_KEYS_HOST_FILE` to the file's path, with `MFA_ENCRYPTION_KEYS` and `MFA_ENCRYPTION_KEY` empty. The file holds one `ID:key` per line, `legacy` included. Compose mounts it as it is, so it must belong to the auth user, 65532, with mode 0400:
+
+```bash
+sudo install -o 65532 -g 65532 -m 0400 /dev/stdin /etc/baseveo/mfa-encryption-keys
+```
+
 To change keys without signing anyone out: put the new key in `JWT_SIGNING_KEY`, and in `JWT_PUBLIC_KEYS` the new public key followed by the old one, separated by a comma; restart the stack; remove the old public key one access token lifetime later (15 minutes by default). Then:
 
 ```bash
@@ -197,7 +213,7 @@ The data stays in the `postgres-data` and `storage-data` volumes; `down -v` dele
 
 ## Backup and restore
 
-`compose/backup.sh` writes the database (`pg_dump`) and the storage files into one folder, `backups/<date>` by default, stopping only the storage service meanwhile so that both match. `compose/restore.sh <folder>` puts them back into a stopped stack whose volumes do not exist yet, with the `compose/.env` of the backed-up stack, then runs the users script again: a backup taken before an upgrade comes back with the current owners and guard. Schedule, off-site copies and the restore test are in the [backup guide](https://baseveo.com/docs/self-hosting/backup/).
+`compose/backup.sh` writes the database (`pg_dump`) and the storage files into one folder, `backups/<date>` by default, stopping only the storage service meanwhile so that both match. `compose/restore.sh <folder>` puts them back into a stopped stack whose volumes do not exist yet, with the `compose/.env` of the backed-up stack and every MFA key in use when it was taken, then runs the users script again: a backup taken before an upgrade comes back with the current owners and guard. Schedule, off-site copies and the restore test are in the [backup guide](https://baseveo.com/docs/self-hosting/backup/).
 
 Use Linux with Bash, jq, flock, cmp and sha256sum. Run both scripts from the same directory with the same Docker context, exported `COMPOSE_FILE` and active profiles as the stack. Without that export they use `compose/docker-compose.yml`. Compose resolves the project (including `COMPOSE_PROJECT_NAME` in `compose/.env` or the shell) and any volume name overrides. Keep the configuration fixed and run one operation at a time.
 

@@ -9,12 +9,13 @@ image=backup-test-$identifier
 source_project=source-$identifier
 control_project=control-$identifier
 destination=destination-$identifier
+rotated=rotated-$identifier
 export COMPOSE_FILE=docker-compose.yml:live.yml
 unset COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_PROFILES COMPOSE_PATH_SEPARATOR COMPOSE_DISABLE_ENV_FILE
 cleanup() {
   local failed=0
   if [[ -f $fixture/live.yml ]]; then
-    for project in "$source_project" "$control_project" "$destination"; do
+    for project in "$source_project" "$control_project" "$destination" "$rotated"; do
       (cd "$fixture" && docker compose -p "$project" down --volumes) || failed=1
     done
   fi
@@ -25,7 +26,7 @@ cleanup() {
   if (( failed )); then exit 1; fi
 }
 trap cleanup EXIT
-cp backup.sh restore.sh volumes.sh docker-compose.yml "$fixture/"
+cp backup.sh restore.sh volumes.sh docker-compose.yml docker-compose.mfa-keys-file.yml "$fixture/"
 cp -R postgres "$fixture/"
 cat .env.example ci.env > "$fixture/.env"
 mkdir -p "$fixture/build/data"
@@ -71,4 +72,4 @@ services:
     entrypoint: /storage
 YAML
 export COMPOSE_PROJECT_NAME=$source_project
-python3 "$here/check-live.py" "$control_project" "$destination"
+python3 "$here/check-live.py" "$control_project" "$destination" "$rotated"

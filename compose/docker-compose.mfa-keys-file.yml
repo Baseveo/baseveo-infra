@@ -1,0 +1,21 @@
+# MFA keyring overlay, on top of docker-compose.yml (and the production overlay):
+#   docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml \
+#     -f compose/docker-compose.mfa-keys-file.yml up -d
+# Auth reads its MFA keys from a file on the host, for example one written by a secret manager,
+# instead of compose/.env: the keys then stay out of compose/.env, of `docker compose config`
+# and of the container's environment. One "ID:key" per line. Compose mounts the file as it is,
+# so it must be readable by the auth user, 65532, and by no one else:
+#   sudo install -o 65532 -g 65532 -m 0400 /dev/stdin /etc/baseveo/mfa-encryption-keys
+# Leave MFA_ENCRYPTION_KEYS empty in compose/.env: auth refuses both at once. Guide:
+# https://baseveo.com/docs/self-hosting/production/secrets/
+
+services:
+  auth:
+    environment:
+      MFA_ENCRYPTION_KEYS_FILE: /run/secrets/mfa_encryption_keys
+    secrets:
+      - mfa_encryption_keys
+
+secrets:
+  mfa_encryption_keys:
+    file: ${MFA_ENCRYPTION_KEYS_HOST_FILE:?set MFA_ENCRYPTION_KEYS_HOST_FILE in compose/.env to the path of the keyring file}

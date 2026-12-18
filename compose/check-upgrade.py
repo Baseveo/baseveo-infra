@@ -178,13 +178,15 @@ def check_protected(version, project):
     sql(version, project, "DROP PUBLICATION baseveo_realtime", role="baseveo_api", refused="internal object")
 
 
-def check_project(token):
-    """The account's files, notes and policies work through the gateway."""
+def check_project(token, note_id):
+    """The account's files, notes and policies work through the gateway. note_id is the bigint
+    key of the note as the release's rest writes it: a JSON number before rest wrote exact
+    numbers as strings, a string since."""
     request(object_path, status=404)
     if request(object_path, token=token) != contents:
         raise RuntimeError("file bytes differ")
     notes = request("/rest/v1/notes?select=id,title", token=token)
-    if notes != [{"id": 1, "title": "kept"}]:
+    if notes != [{"id": note_id, "title": "kept"}]:
         raise RuntimeError(f"notes differ: {notes}")
     # anon has no grant on notes: refused outright.
     request("/rest/v1/notes?select=id", status=403)
@@ -218,7 +220,7 @@ request("/storage/v1/bucket", {"id": "files"}, status=201, admin=True)
 contents = secrets.token_bytes(256 * 1024)
 request(object_path, contents, status=201, token=token)
 request("/rest/v1/notes", {"id": 1, "title": "kept"}, status=201, token=token)
-check_project(token)
+check_project(token, 1)
 script("previous", existing, "backup.sh", fixture / "old-archive")
 print("Previous release in use and backed up", flush=True)
 
@@ -228,7 +230,7 @@ compose("current", existing, "up", "--pull", "never", "--no-build", "--detach", 
 compose("current", existing, "exec", "-T", "postgres", "bash", "/docker-entrypoint-initdb.d/10-baseveo-users.sh")
 start("current", existing)
 check_protected("current", existing)
-check_project(sign_in())
+check_project(sign_in(), "1")
 if sql("current", existing, "SELECT count(*) FROM pg_publication_tables "
                             "WHERE pubname = 'baseveo_realtime' AND tablename = 'notes'") != "1":
     raise RuntimeError("published table lost")
@@ -260,7 +262,7 @@ for project, archive in ((restored, "new-archive"), (old_backup, "old-archive"))
     script("current", project, "restore.sh", fixture / archive)
     start("current", project)
     check_protected("current", project)
-    check_project(sign_in())
+    check_project(sign_in(), "1")
     if internal_state("current", project) != before:
         raise RuntimeError(f"internal objects differ after restoring {archive}")
     compose("current", project, "down")

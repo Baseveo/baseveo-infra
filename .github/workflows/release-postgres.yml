@@ -27,14 +27,14 @@ jobs:
         id: qualification
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.BASEVEO_QUALIFICATION_READ_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
           BASEVEO_QUALIFICATION_KEY: ${{ vars.BASEVEO_QUALIFICATION_KEY }}
           BASEVEO_REVIEW_KEY: ${{ vars.BASEVEO_REVIEW_KEY }}
           VERSION: ${{ inputs.version }}
         run: |
           verifier=$(mktemp)
-          gh api repos/Baseveo/.github/git/blobs/9534c2ad0fb19b96e2c3581e3cb34c32bff18007 --jq .content | base64 --decode > "$verifier"
-          echo "e0f33817921293747f5e13f0144b51bbf57ca041d688ba38162d4f82f4780101  $verifier" | sha256sum --check --status
+          gh api repos/Baseveo/.github/git/blobs/a0f27265c180be6d37c9e1c468d9b670cabf8d90 --jq .content | base64 --decode > "$verifier"
+          echo "241031938ec6f80f8976af2eea256627259add406f44db2e494f91c6ab1a0a19  $verifier" | sha256sum --check --status
           python3 -I "$verifier" -- postgres "$VERSION"
 
   publish:
@@ -56,15 +56,15 @@ jobs:
         id: qualification
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.BASEVEO_QUALIFICATION_READ_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
           BASEVEO_QUALIFICATION_KEY: ${{ vars.BASEVEO_QUALIFICATION_KEY }}
           BASEVEO_REVIEW_KEY: ${{ vars.BASEVEO_REVIEW_KEY }}
           VERSION: ${{ inputs.version }}
           APPROVAL: ${{ needs.authorize.outputs.approval }}
         run: |
           verifier=$(mktemp)
-          gh api repos/Baseveo/.github/git/blobs/9534c2ad0fb19b96e2c3581e3cb34c32bff18007 --jq .content | base64 --decode > "$verifier"
-          echo "e0f33817921293747f5e13f0144b51bbf57ca041d688ba38162d4f82f4780101  $verifier" | sha256sum --check --status
+          gh api repos/Baseveo/.github/git/blobs/a0f27265c180be6d37c9e1c468d9b670cabf8d90 --jq .content | base64 --decode > "$verifier"
+          echo "241031938ec6f80f8976af2eea256627259add406f44db2e494f91c6ab1a0a19  $verifier" | sha256sum --check --status
           python3 -I "$verifier" --expected "$APPROVAL" -- postgres "$VERSION"
       - name: Promote the qualified multi-platform index
         env:

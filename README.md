@@ -88,7 +88,7 @@ docker compose build postgres
 docker compose up -d --no-build
 ```
 
-The last file replaces the seven application builds with images of the selected version. Only the PostgreSQL build context comes from this checkout. No sibling repositories are needed. While images are private, use an account with package read access. Verify the image digests against the release manifest. Check the overlays offline with `bash compose/check-release.sh` (Python 3 and Docker Compose), and the Caddy routes with `bash compose/check-caddy.sh` (Docker and jq).
+The last file replaces the seven application builds with images of the selected version. Only the PostgreSQL build context comes from this checkout. No sibling repositories are needed. The images are public: no registry login is needed. Verify the image digests against the release manifest. Check the overlays offline with `bash compose/check-release.sh` (Python 3 and Docker Compose), and the Caddy routes with `bash compose/check-caddy.sh` (Docker and jq).
 
 ## Production from source
 

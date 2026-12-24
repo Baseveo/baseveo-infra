@@ -110,6 +110,10 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_SENDER: ${SMTP_SENDER:-}
+      # How many emails may wait for the SMTP server, and over how many connections they go out.
+      # Empty: auth's defaults.
+      EMAIL_QUEUE_LIMIT: ${EMAIL_QUEUE_LIMIT:-}
+      EMAIL_CONCURRENCY: ${EMAIL_CONCURRENCY:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -176,6 +180,10 @@ services:
       # Studio's SQL editor runs as this user: the service_role key gives full control of the
       # database's own data, but not of the auth schema, the server's files or its programs.
       DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Limits of the SQL editor. Empty: meta's defaults.
+      MAX_CONCURRENT_QUERIES: ${MAX_CONCURRENT_QUERIES:-}
+      QUERY_TIMEOUT: ${QUERY_TIMEOUT:-}
+      MAX_RESULT_BYTES: ${MAX_RESULT_BYTES:-}
     depends_on:
       postgres:
         condition: service_healthy

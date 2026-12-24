@@ -78,6 +78,27 @@ jobs:
             fi
           done
 
+      - name: Resolve each profile with its own secrets only
+        run: |
+          set -euo pipefail
+          # The fixture values without those that the README leaves out of the profile.
+          services() {
+            grep -vE "^($2)=" compose/ci.env > "$RUNNER_TEMP/profile.env"
+            COMPOSE_PROFILES=$1 docker compose --env-file compose/.env.example --env-file "$RUNNER_TEMP/profile.env" \
+              -f compose/docker-compose.yml -f compose/docker-compose.production.yml config --services | sort | paste -sd ' '
+          }
+          full='META_SERVICE_SECRET|DASHBOARD_PASSWORD_HASH'
+          backend="$full|REALTIME_DB_PASSWORD|REALTIME_SERVICE_SECRET|STORAGE_SERVICE_SECRET"
+          api="$backend|API_DB_PASSWORD|AUTHENTICATOR_DB_PASSWORD|PLATFORM_DB_PASSWORD|REST_SERVICE_SECRET"
+          test "$(services auth "$api")" = "auth caddy database-users gateway postgres"
+          test "$(services api "$backend")" = "auth caddy database-users gateway postgres rest"
+          test "$(services backend "$full")" = "auth caddy database-users gateway postgres realtime rest storage"
+          test "$(services full none)" = "auth caddy database-users gateway meta postgres realtime rest storage studio"
+          if COMPOSE_PROFILES='' docker compose --env-file compose/.env.example --env-file compose/ci.env -f compose/docker-compose.yml config --quiet; then
+            echo "resolves without a profile" >&2
+            exit 1
+          fi
+
       - name: Check that the base file publishes only on the loopback
         run: |
           docker compose --env-file compose/.env.example --env-file compose/ci.env -f compose/docker-compose.yml config --format json |
@@ -156,6 +177,31 @@ jobs:
       # db push, Studio and older CLIs, and the upgrade of a volume created before them.
       - name: Check the internal object owners and guard
         run: bash compose/check-roles.sh
+
+  # The real services of the sibling repositories, at their main branch.
+  profiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: baseveo-infra
+          persist-credentials: false
+      - name: Fetch the services and record their revisions
+        env:
+          # The repositories are public: the token only raises the API's rate limit.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for name in gateway auth rest realtime storage meta studio; do
+            repo=Baseveo/baseveo-$name
+            sha=$(gh api "repos/$repo/commits/main" --jq .sha)
+            mkdir "baseveo-$name"
+            gh api "repos/$repo/tarball/$sha" | tar -xz --strip-components=1 -C "baseveo-$name"
+            echo "- [$repo@$sha](https://github.com/$repo/commit/$sha)" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Start, break and change the four profiles
+        run: python3 baseveo-infra/compose/check-profiles.py
 
   backup:
     runs-on: ubuntu-latest

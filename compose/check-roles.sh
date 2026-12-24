@@ -15,7 +15,7 @@ cd "$fixture"
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_PROFILES COMPOSE_PATH_SEPARATOR COMPOSE_DISABLE_ENV_FILE
 compose_files=(--file docker-compose.yml)
 if [[ -n ${1:-} ]]; then
-  printf 'services:\n  postgres:\n    build: !reset null\n    image: %s\n    pull_policy: never\n' "$1" > image.yml
+  printf 'services:\n  postgres:\n    build: !reset null\n    image: %s\n    pull_policy: never\n  database-users:\n    image: %s\n' "$1" "$1" > image.yml
   compose_files+=(--file image.yml)
 fi
 compose() {

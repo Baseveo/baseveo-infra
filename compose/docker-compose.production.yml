@@ -2,6 +2,7 @@
 #   docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml up --build -d
 # Caddy terminates TLS and is the only publicly reachable service: it sends the public API routes of
 # BASEVEO_DOMAIN to the gateway, and STUDIO_DOMAIN to Studio, behind the dashboard password.
+# STUDIO_DOMAIN and DASHBOARD_* only serve Studio, in the full profile.
 # Every service restarts with the server. Guide:
 # https://baseveo.com/docs/self-hosting/production/
 
@@ -16,12 +17,14 @@ services:
     image: caddy:2
     environment:
       BASEVEO_DOMAIN: ${BASEVEO_DOMAIN:?set BASEVEO_DOMAIN in compose/.env}
-      STUDIO_DOMAIN: ${STUDIO_DOMAIN:?set STUDIO_DOMAIN in compose/.env}
+      # Caddy reads caddy/studio/full.caddy in the full profile only.
+      BASEVEO_PROFILE: ${COMPOSE_PROFILES}
+      STUDIO_DOMAIN: ${STUDIO_DOMAIN:-}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in compose/.env}
-      # Required, so that Studio is never served without a password: anyone who has it has full
-      # control of the database.
-      DASHBOARD_USERNAME: ${DASHBOARD_USERNAME:?set DASHBOARD_USERNAME in compose/.env}
-      DASHBOARD_PASSWORD_HASH: ${DASHBOARD_PASSWORD_HASH:?set DASHBOARD_PASSWORD_HASH in compose/.env}
+      # Without them or STUDIO_DOMAIN, Caddy refuses to start in the full profile, so that Studio
+      # is never served without a password: anyone who has it has full control of the database.
+      DASHBOARD_USERNAME: ${DASHBOARD_USERNAME:-}
+      DASHBOARD_PASSWORD_HASH: ${DASHBOARD_PASSWORD_HASH:-}
       # Optional: the addresses or ranges that may reach Studio, space separated; Caddy answers
       # 403 to any other before asking for the password. Empty means every address.
       DASHBOARD_ALLOWED_IPS: ${DASHBOARD_ALLOWED_IPS:-0.0.0.0/0 ::/0}
@@ -31,6 +34,7 @@ services:
       - "443:443/udp"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/studio:/etc/caddy/studio:ro
       # Certificates and the ACME account: losing them means asking for new ones, which the
       # certificate authority rate limits.
       - caddy-data:/data
@@ -39,8 +43,11 @@ services:
       - edge
       - dashboard
     depends_on:
-      - gateway
-      - studio
+      gateway:
+        condition: service_started
+      studio:
+        condition: service_started
+        required: false
     restart: unless-stopped
 
   studio:
@@ -49,7 +56,7 @@ services:
     environment:
       # Studio's API refuses any other host name, so that a domain pointed at this server
       # cannot use it.
-      STUDIO_ALLOWED_HOSTS: ${STUDIO_DOMAIN:?set STUDIO_DOMAIN in compose/.env}
+      STUDIO_ALLOWED_HOSTS: ${STUDIO_DOMAIN:-}
     networks:
       - default
       - dashboard

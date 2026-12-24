@@ -27,16 +27,45 @@
 # to the realtime publication, unless it comes from a superuser or from baseveo_platform: db
 # push, Studio and an older CLI that still runs roles.sql cannot change the platform's objects.
 #
-# The postgres image runs this once, on an empty volume. Every step is idempotent, so the same
-# script upgrades a volume created before these users existed, and sets their passwords again
-# (see the README).
+# BASEVEO_PROFILE says which services run: auth, api, backend or full (the default). Every user
+# exists in every profile, with the same rights and objects, so that a service can be added later.
+# Only the users of the running services can log in: the others lose their password, and theirs
+# is not required.
+#
+# The postgres image runs this on an empty volume, and the stack on every start. Every step is
+# idempotent, so the same script upgrades a volume created before these users existed, sets their
+# passwords again and changes the profile (see the README).
 set -euo pipefail
 
-: "${API_DB_PASSWORD:?API_DB_PASSWORD is required}"
+# Which profiles each user logs in for: baseveo_auth for all, baseveo_api, baseveo_platform and
+# baseveo_authenticator once there is a data API, baseveo_realtime with realtime.
+api_login=LOGIN
+realtime_login=LOGIN
+case "${BASEVEO_PROFILE:-full}" in
+  auth) api_login=NOLOGIN realtime_login=NOLOGIN ;;
+  api) realtime_login=NOLOGIN ;;
+  backend | full) ;;
+  *)
+    echo "BASEVEO_PROFILE: \"$BASEVEO_PROFILE\" is not a profile, use one of auth, api, backend, full" >&2
+    exit 1
+    ;;
+esac
+export api_login realtime_login
+
 : "${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD is required}"
-: "${REALTIME_DB_PASSWORD:?REALTIME_DB_PASSWORD is required}"
-: "${AUTHENTICATOR_DB_PASSWORD:?AUTHENTICATOR_DB_PASSWORD is required}"
-: "${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}"
+if [[ $api_login == LOGIN ]]; then
+  : "${API_DB_PASSWORD:?API_DB_PASSWORD is required}"
+  : "${AUTHENTICATOR_DB_PASSWORD:?AUTHENTICATOR_DB_PASSWORD is required}"
+  : "${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}"
+else
+  # Postgres takes an empty password for no password.
+  export API_DB_PASSWORD='' AUTHENTICATOR_DB_PASSWORD='' PLATFORM_DB_PASSWORD=''
+fi
+if [[ $realtime_login == LOGIN ]]; then
+  : "${REALTIME_DB_PASSWORD:?REALTIME_DB_PASSWORD is required}"
+else
+  export REALTIME_DB_PASSWORD=''
+fi
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 \getenv api_password API_DB_PASSWORD
@@ -45,6 +74,8 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'S
 \getenv authenticator_password AUTHENTICATOR_DB_PASSWORD
 \getenv platform_password PLATFORM_DB_PASSWORD
 \getenv database POSTGRES_DB
+\getenv api_login api_login
+\getenv realtime_login realtime_login
 
 BEGIN;
 
@@ -63,11 +94,11 @@ FROM unnest(ARRAY['baseveo_platform', 'baseveo_api', 'baseveo_auth', 'baseveo_re
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name)
 \gexec
 -- Attributes are set on every run, so an upgraded or hand-edited user ends up the same.
-ALTER ROLE baseveo_platform LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'platform_password';
-ALTER ROLE baseveo_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'api_password';
+ALTER ROLE baseveo_platform :api_login NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'platform_password';
+ALTER ROLE baseveo_api :api_login NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'api_password';
 ALTER ROLE baseveo_auth LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'auth_password';
-ALTER ROLE baseveo_realtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION NOBYPASSRLS PASSWORD :'realtime_password';
-ALTER ROLE baseveo_authenticator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'authenticator_password';
+ALTER ROLE baseveo_realtime :realtime_login NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION NOBYPASSRLS PASSWORD :'realtime_password';
+ALTER ROLE baseveo_authenticator :api_login NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'authenticator_password';
 -- baseveo_api owns the database, so ALTER DATABASE SET search_path is its to change, and so are
 -- the functions of the public schema, which win over pg_catalog's on an implicit cast. The
 -- services name all their objects with their schema: their own sessions look only in pg_catalog,

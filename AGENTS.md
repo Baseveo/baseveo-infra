@@ -8,7 +8,8 @@ Baseveo deployment configuration. No application code here.
 - `compose/backup.sh [folder]` and `compose/restore.sh <folder>`: back up and restore the database and storage files of the Compose stack
 - `bash compose/check-roles.sh`: Postgres users, owners of the internal objects and the `baseveo_guard` event triggers, on a fresh volume and on an upgraded one (local Docker only)
 - `bash compose/check-upgrade.sh <postgres image> <previous tag>`: upgrade of a previous release in place and restore of both backups, with the real services and CLIs of the sibling checkouts (local Docker only)
-- CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): `docker compose config` with `compose/.env.example`, alone and with `compose/docker-compose.production.yml`, then the stack's Postgres started alone, where each extension of the image is enabled and used, then `compose/check-roles.sh`
+- `python3 compose/check-profiles.py`: the four profiles with the real services of the sibling checkouts: start-up, outages, stop, change of profile (local Docker only, about 3 minutes once the images are built)
+- CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): `docker compose config` with `compose/.env.example`, alone and with `compose/docker-compose.production.yml`, then the stack's Postgres started alone, where each extension of the image is enabled and used, then `compose/check-roles.sh`; `compose/check-profiles.py` with the `main` branch of each service
 - DCO (`.github/workflows/dco.yml`, on every pull request): fails if a commit is not signed off by its own author; rules in `CONTRIBUTING.md` of `Baseveo/.github`
 - Security (`.github/workflows/security.yml`, on every push to `main`, every pull request and every Monday): gitleaks on the whole history and zizmor on the workflows, through the workflow shared in `Baseveo/.github` and pinned to one of its commits; false positives of gitleaks go in `.gitleaksignore`
 
@@ -17,5 +18,7 @@ Baseveo deployment configuration. No application code here.
 - One folder per tool: `compose/`, then `helm/` and `terraform/` when they arrive.
 - Only the gateway is exposed publicly (in production, only Caddy in front of it); the other services stay on the internal network.
 - Fixed internal ports: gateway 8000, auth 8001, rest 8002, realtime 8003, storage 8004, meta 8005.
+- `COMPOSE_PROFILES` (`auth`, `api`, `backend`, `full`) lists the services in the `profiles` of `compose/docker-compose.yml`; the gateway (`internal/config/profile.go`), the users script and `baseveo-cli` hold the same matrix. A value that only some profiles need is optional in Compose (`:-`), and refused when missing by the program that reads it.
+- Each service has a `healthcheck` that runs its image's `healthcheck` command; nothing restarts an unhealthy service.
 - No versioned secrets: only `.env.example` files.
 - `compose/postgres/initdb/10-baseveo-users.sh` is the only place that creates users, sets owners and installs the guard, and stays idempotent: it runs on a fresh volume, on upgrades and after every restore. `baseveo-cli/internal/stack/10-baseveo-users.sh` is an identical copy.

@@ -1,5 +1,9 @@
 # Full Baseveo stack for local development and small self-hosted installs.
 # Expects every service repository to be cloned next to baseveo-infra.
+#
+# COMPOSE_PROFILES in compose/.env chooses the services: auth, api, backend or full (README,
+# "Profiles"). The gateway knows the same profiles and refuses to start without a secret that its
+# profile needs, as do database-users without a password and Caddy without Studio's settings.
 name: baseveo
 
 x-logging: &logging
@@ -8,22 +12,37 @@ x-logging: &logging
     max-size: "20m"
     max-file: "5"
 
+# Each image asks its own /readyz (its "healthcheck" command: it has no shell and no curl). A
+# service that is not ready is only marked unhealthy: nothing restarts it, and it is healthy
+# again once what it needs is back.
+x-readiness: &readiness
+  interval: 10s
+  # The command gives up by itself after 3 seconds.
+  timeout: 5s
+  retries: 3
+  # Time for the migrations of an upgrade, checked every second so that the stack is ready soon.
+  start_period: 2m
+  start_interval: 1s
+
 services:
   postgres:
     logging: *logging
     # postgres:18 with pgvector and pg_cron; see postgres/Dockerfile.
     build: ./postgres
-    environment:
+    stop_grace_period: 1m
+    environment: &database-users
+      BASEVEO_PROFILE: ${COMPOSE_PROFILES:?set COMPOSE_PROFILES in compose/.env to auth, api, backend or full; a stack set up before profiles existed is full}
       # The superuser only runs initdb/10-baseveo-users.sh: no service connects with it.
       POSTGRES_USER: baseveo
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in compose/.env}
       POSTGRES_DB: baseveo
-      # Passwords of the users the services connect as, set by initdb/10-baseveo-users.sh.
-      API_DB_PASSWORD: ${API_DB_PASSWORD:?set API_DB_PASSWORD in compose/.env}
+      # Passwords of the users the services connect as, set by initdb/10-baseveo-users.sh, which
+      # requires those of the profile and closes the other users.
+      API_DB_PASSWORD: ${API_DB_PASSWORD:-}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?set AUTH_DB_PASSWORD in compose/.env}
-      REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?set REALTIME_DB_PASSWORD in compose/.env}
-      AUTHENTICATOR_DB_PASSWORD: ${AUTHENTICATOR_DB_PASSWORD:?set AUTHENTICATOR_DB_PASSWORD in compose/.env}
-      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?set PLATFORM_DB_PASSWORD in compose/.env}
+      REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:-}
+      AUTHENTICATOR_DB_PASSWORD: ${AUTHENTICATOR_DB_PASSWORD:-}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:-}
     # Logical replication feeds the realtime service. pg_stat_statements and pg_cron must be
     # loaded at start to be enabled; pg_cron runs its jobs in the baseveo database.
     command:
@@ -44,12 +63,45 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+      # Time to recover after a crash.
+      start_period: 2m
+      start_interval: 1s
+
+  # Runs the users script on every start, then ends: a volume gets the users, passwords and
+  # guard of this release and of this profile before the services connect.
+  database-users:
+    logging: *logging
+    # The image of the postgres service above, built by it.
+    image: ${COMPOSE_PROJECT_NAME}-postgres
+    pull_policy: never
+    # Postgres trusts connections from its own loopback, as it trusts its socket.
+    network_mode: service:postgres
+    # In place of the volume that the image declares: a new one would stay behind at each start.
+    tmpfs: /var/lib/postgresql
+    environment:
+      <<: *database-users
+      PGHOST: 127.0.0.1
+    volumes:
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
+    entrypoint: ["bash", "/docker-entrypoint-initdb.d/10-baseveo-users.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   gateway:
     logging: *logging
     build: ../../baseveo-gateway
+    # As every service: longer than the 10 seconds it gives the requests under way.
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/gateway", "healthcheck"]
     environment:
       PORT: "8000"
+      # Services left out answer 404 service_disabled, and the secrets of the others are required.
+      BASEVEO_PROFILE: ${COMPOSE_PROFILES}
+      # Raise it with QUERY_TIMEOUT, which must stay shorter. Empty: the gateway's default.
+      UPSTREAM_TIMEOUT: ${UPSTREAM_TIMEOUT:-}
       # Public keys only: the gateway verifies access tokens and cannot sign them.
       JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
       ANON_KEY: ${ANON_KEY:?set ANON_KEY in compose/.env}
@@ -58,25 +110,33 @@ services:
       # One secret per service: the gateway sends each service its own, and a service only
       # knows its own, so a compromised service cannot call another one.
       AUTH_SERVICE_SECRET: ${AUTH_SERVICE_SECRET:?set AUTH_SERVICE_SECRET in compose/.env}
-      REST_SERVICE_SECRET: ${REST_SERVICE_SECRET:?set REST_SERVICE_SECRET in compose/.env}
-      REALTIME_SERVICE_SECRET: ${REALTIME_SERVICE_SECRET:?set REALTIME_SERVICE_SECRET in compose/.env}
-      STORAGE_SERVICE_SECRET: ${STORAGE_SERVICE_SECRET:?set STORAGE_SERVICE_SECRET in compose/.env}
-      META_SERVICE_SECRET: ${META_SERVICE_SECRET:?set META_SERVICE_SECRET in compose/.env}
+      REST_SERVICE_SECRET: ${REST_SERVICE_SECRET:-}
+      REALTIME_SERVICE_SECRET: ${REALTIME_SERVICE_SECRET:-}
+      STORAGE_SERVICE_SECRET: ${STORAGE_SERVICE_SECRET:-}
+      META_SERVICE_SECRET: ${META_SERVICE_SECRET:-}
     # Only the gateway is published, on the loopback: Docker's port rules bypass the host's
     # firewall, and this port speaks plain HTTP. The production overlay puts Caddy, with TLS, in
     # front of it for clients on other machines.
     ports:
       - "127.0.0.1:8000:8000"
+    # Not required, since a profile may leave them out. The gateway does not wait for them to be
+    # ready: it answers 503 for one that is not.
     depends_on:
-      - auth
-      - rest
-      - realtime
-      - storage
-      - meta
+      auth: &optional
+        condition: service_started
+        required: false
+      rest: *optional
+      realtime: *optional
+      storage: *optional
+      meta: *optional
 
   auth:
     logging: *logging
     build: ../../baseveo-auth
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/auth", "healthcheck"]
     environment:
       PORT: "8001"
       # Requests without it are refused, whatever identity headers they carry.
@@ -115,32 +175,42 @@ services:
       EMAIL_QUEUE_LIMIT: ${EMAIL_QUEUE_LIMIT:-}
       EMAIL_CONCURRENCY: ${EMAIL_CONCURRENCY:-}
     depends_on:
-      postgres:
-        condition: service_healthy
+      database-users:
+        condition: service_completed_successfully
 
   rest:
+    profiles: [api, backend, full]
     logging: *logging
     build: ../../baseveo-rest
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/rest", "healthcheck"]
     environment:
       PORT: "8002"
       # Requests without it are refused, whatever identity headers they carry.
-      GATEWAY_SECRET: ${REST_SERVICE_SECRET:?set REST_SERVICE_SECRET in compose/.env}
+      GATEWAY_SECRET: ${REST_SERVICE_SECRET:-}
       # Requests run from baseveo_authenticator, which can only switch to anon, authenticated
       # and service_role; baseveo_platform, owner of the internal schemas, only runs the
       # migrations. Both users are created by initdb/10-baseveo-users.sh.
       DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       OWNER_DATABASE_URL: postgres://baseveo_platform:${PLATFORM_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
     depends_on:
-      postgres:
-        condition: service_healthy
+      database-users:
+        condition: service_completed_successfully
 
   realtime:
+    profiles: [backend, full]
     logging: *logging
     build: ../../baseveo-realtime
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/realtime", "healthcheck"]
     environment:
       PORT: "8003"
       # Requests without it are refused, whatever identity headers they carry.
-      GATEWAY_SECRET: ${REALTIME_SERVICE_SECRET:?set REALTIME_SERVICE_SECRET in compose/.env}
+      GATEWAY_SECRET: ${REALTIME_SERVICE_SECRET:-}
       # Visibility checks run from baseveo_authenticator. The owner URL acts as baseveo_api, with
       # the REPLICATION attribute that baseveo_api does not have, for the migrations and the
       # change stream.
@@ -148,16 +218,21 @@ services:
       OWNER_DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?set JWT_PUBLIC_KEYS in compose/.env}
     depends_on:
-      postgres:
-        condition: service_healthy
+      database-users:
+        condition: service_completed_successfully
 
   storage:
+    profiles: [backend, full]
     logging: *logging
     build: ../../baseveo-storage
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/storage", "healthcheck"]
     environment:
       PORT: "8004"
       # Requests without it are refused, whatever identity headers they carry.
-      GATEWAY_SECRET: ${STORAGE_SERVICE_SECRET:?set STORAGE_SERVICE_SECRET in compose/.env}
+      GATEWAY_SECRET: ${STORAGE_SERVICE_SECRET:-}
       # Caller work runs from baseveo_authenticator; baseveo_platform, owner of the internal
       # schemas, runs the migrations and the service's own queries.
       DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
@@ -167,16 +242,21 @@ services:
     volumes:
       - storage-data:/data
     depends_on:
-      postgres:
-        condition: service_healthy
+      database-users:
+        condition: service_completed_successfully
 
   meta:
+    profiles: [full]
     logging: *logging
     build: ../../baseveo-meta
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/meta", "healthcheck"]
     environment:
       PORT: "8005"
       # Requests without it are refused, whatever identity headers they carry.
-      GATEWAY_SECRET: ${META_SERVICE_SECRET:?set META_SERVICE_SECRET in compose/.env}
+      GATEWAY_SECRET: ${META_SERVICE_SECRET:-}
       # Studio's SQL editor runs as this user: the service_role key gives full control of the
       # database's own data, but not of the auth schema, the server's files or its programs.
       DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
@@ -185,12 +265,17 @@ services:
       QUERY_TIMEOUT: ${QUERY_TIMEOUT:-}
       MAX_RESULT_BYTES: ${MAX_RESULT_BYTES:-}
     depends_on:
-      postgres:
-        condition: service_healthy
+      database-users:
+        condition: service_completed_successfully
 
   studio:
+    profiles: [full]
     logging: *logging
     build: ../../baseveo-studio
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/studio-server", "healthcheck"]
     environment:
       # Studio's server calls the gateway with the key, which never reaches the browser.
       # It asks for no password of its own: published on the loopback only

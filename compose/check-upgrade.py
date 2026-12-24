@@ -178,15 +178,15 @@ def check_protected(version, project):
     sql(version, project, "DROP PUBLICATION baseveo_realtime", role="baseveo_api", refused="internal object")
 
 
-def check_project(token, note_id):
-    """The account's files, notes and policies work through the gateway. note_id is the bigint
-    key of the note as the release's rest writes it: a JSON number before rest wrote exact
-    numbers as strings, a string since."""
+def check_project(token, *note_ids):
+    """The account's files, notes and policies work through the gateway. note_ids are the forms
+    accepted for the bigint key of the note: rest wrote a JSON number up to v0.10, and writes a
+    string since."""
     request(object_path, status=404)
     if request(object_path, token=token) != contents:
         raise RuntimeError("file bytes differ")
     notes = request("/rest/v1/notes?select=id,title", token=token)
-    if notes != [{"id": note_id, "title": "kept"}]:
+    if notes not in [[{"id": note_id, "title": "kept"}] for note_id in note_ids]:
         raise RuntimeError(f"notes differ: {notes}")
     # anon has no grant on notes: refused outright.
     request("/rest/v1/notes?select=id", status=403)
@@ -220,14 +220,12 @@ request("/storage/v1/bucket", {"id": "files"}, status=201, admin=True)
 contents = secrets.token_bytes(256 * 1024)
 request(object_path, contents, status=201, token=token)
 request("/rest/v1/notes", {"id": 1, "title": "kept"}, status=201, token=token)
-check_project(token, 1)
+check_project(token, 1, "1")
 script("previous", existing, "backup.sh", fixture / "old-archive")
 print("Previous release in use and backed up", flush=True)
 
-# 2. Upgrade in place, as the README says: users script first, then the new services.
+# 2. Upgrade in place, as the README says: down, then up, which runs the users script first.
 compose("previous", existing, "down")
-compose("current", existing, "up", "--pull", "never", "--no-build", "--detach", "--wait", "postgres")
-compose("current", existing, "exec", "-T", "postgres", "bash", "/docker-entrypoint-initdb.d/10-baseveo-users.sh")
 start("current", existing)
 check_protected("current", existing)
 check_project(sign_in(), "1")
@@ -244,8 +242,11 @@ GRANT SELECT ON public.more TO anon;
 CREATE POLICY more_files ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'files');
 """)
 api_url = database_url("current", existing, "baseveo_api", settings["API_DB_PASSWORD"])
-push("previous", api_url, refused="none was applied")
-if internal_state("current", existing) != before or sql("current", existing, "SELECT to_regclass('public.more')"):
+# The CLIs up to v0.10 run their own copy of the helpers: refused, and nothing is applied. The later
+# ones apply the migration. Neither changes the internal objects.
+older = sys.argv[3].startswith("v0.10.")
+push("previous", api_url, refused="none was applied" if older else None)
+if internal_state("current", existing) != before or bool(sql("current", existing, "SELECT to_regclass('public.more')")) == older:
     raise RuntimeError("the previous CLI changed the server")
 push("current", database_url("current", existing, "baseveo", settings["POSTGRES_PASSWORD"]), refused="superuser")
 push("current", database_url("current", existing, "baseveo_platform", settings["PLATFORM_DB_PASSWORD"]),
@@ -253,7 +254,7 @@ push("current", database_url("current", existing, "baseveo_platform", settings["
 push("current", api_url)
 if internal_state("current", existing) != before or sql("current", existing, "SELECT has_table_privilege('anon', 'public.more', 'SELECT')") != "t":
     raise RuntimeError("the push changed the server, or its grant is missing")
-print("Previous CLI refused without change, current CLI applied without change", flush=True)
+print("Both CLIs left the internal objects unchanged", flush=True)
 
 # 4. A backup of the upgraded server, and the previous release's backup, on fresh installs.
 script("current", existing, "backup.sh", fixture / "new-archive")

@@ -1,0 +1,21 @@
+# Studio, on a host name of its own, so that the browser keeps its pages and its privileged
+# proxy apart from the API's origin. Its server holds the service_role key: no page and no /api/
+# call without the dashboard password. The hash comes from caddy hash-password.
+{$STUDIO_DOMAIN} {
+	import common
+
+	# route keeps the order below: Caddy would otherwise run basic_auth before respond.
+	route {
+		# Optional allow list (DASHBOARD_ALLOWED_IPS), checked before basic_auth so that a
+		# refused address costs no bcrypt. remote_ip is the TCP peer: behind another proxy, the
+		# list must name that proxy. The production Compose file turns an empty list into every
+		# address, because an empty remote_ip matches no one.
+		@outside_allowed_ips not remote_ip {$DASHBOARD_ALLOWED_IPS}
+		respond @outside_allowed_ips 403
+
+		basic_auth {
+			{$DASHBOARD_USERNAME} {$DASHBOARD_PASSWORD_HASH}
+		}
+		reverse_proxy studio:8080
+	}
+}

@@ -30,7 +30,7 @@ cp compose/.env.example compose/.env
 chmod 600 compose/.env
 ```
 
-Fill in the empty values of `compose/.env`: the stack refuses to start while a required one is empty, and the gateway, Studio and the services refuse any key or secret containing `change-me`. Use `openssl rand -hex 24` for `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD`, `REALTIME_DB_PASSWORD`, `AUTHENTICATOR_DB_PASSWORD` and `PLATFORM_DB_PASSWORD` (they go into a URL), `openssl rand -base64 48` for `ANON_KEY`, `SERVICE_ROLE_KEY` and the five `*_SERVICE_SECRET`. These commands fill in each one that is still empty:
+Choose the services with `COMPOSE_PROFILES` (`full` in the example file, see [Profiles](#profiles)), then fill in the empty values of `compose/.env`: the stack refuses to start while a required one is empty, and the gateway, Studio and the services refuse any key or secret containing `change-me`. Use `openssl rand -hex 24` for `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `AUTH_DB_PASSWORD`, `REALTIME_DB_PASSWORD`, `AUTHENTICATOR_DB_PASSWORD` and `PLATFORM_DB_PASSWORD` (they go into a URL), `openssl rand -base64 48` for `ANON_KEY`, `SERVICE_ROLE_KEY` and the five `*_SERVICE_SECRET`. These commands fill in each one that is still empty:
 
 ```bash
 for name in POSTGRES_PASSWORD API_DB_PASSWORD AUTH_DB_PASSWORD REALTIME_DB_PASSWORD AUTHENTICATOR_DB_PASSWORD PLATFORM_DB_PASSWORD; do
@@ -74,6 +74,61 @@ docker compose -f compose/docker-compose.yml up --build -d
 
 The gateway is published on http://127.0.0.1:8000 and Studio on http://127.0.0.1:3000, on the loopback only, since Docker's port rules bypass the host's firewall; to reach the stack from other machines, use the production overlay, which puts Caddy and TLS in front of the gateway. Studio's port matters most: Studio's server holds the `SERVICE_ROLE_KEY` and calls the gateway with it, without asking for a password. The other services can only be reached on the Compose network. On top of that, each one only accepts requests that carry its own secret, which only the gateway shares with it.
 
+## Profiles
+
+`COMPOSE_PROFILES` in `compose/.env` chooses the services. The profiles are the same in the gateway and in `baseveo start`; no other set of services is supported:
+
+| Profile | Services, besides Postgres and the gateway | Needs, besides the values of the profiles above it |
+| --- | --- | --- |
+| `auth` | auth | `POSTGRES_PASSWORD`, `AUTH_DB_PASSWORD`, `JWT_SIGNING_KEY`, `JWT_PUBLIC_KEYS`, `ANON_KEY`, `SERVICE_ROLE_KEY`, `AUTH_SERVICE_SECRET` |
+| `api` | auth, rest | `API_DB_PASSWORD`, `AUTHENTICATOR_DB_PASSWORD`, `PLATFORM_DB_PASSWORD`, `REST_SERVICE_SECRET` |
+| `backend` | auth, rest, realtime, storage | `REALTIME_DB_PASSWORD`, `REALTIME_SERVICE_SECRET`, `STORAGE_SERVICE_SECRET` |
+| `full` | auth, rest, realtime, storage, meta, Studio | `META_SERVICE_SECRET`; with the production overlay, `STUDIO_DOMAIN`, `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD_HASH` |
+
+- **`auth`** is for an application with a backend of its own, which verifies the access tokens with `JWT_PUBLIC_KEYS`.
+- **A service left out** answers 404 `service_disabled` through the gateway. Its database user exists but cannot log in, and its secrets can stay empty.
+- **Something missing** stops the stack rather than running a smaller one: Compose names the values that every profile needs; the logs of `database-users`, `gateway` or `caddy` name the others. `COMPOSE_PROFILES` itself has no default.
+- `docker compose --profile` does not work alone: the setting also reaches the gateway and Postgres.
+
+To add services, set `COMPOSE_PROFILES` and the new secrets, then start the stack again on the same data. To remove some, stop everything first, or the containers left out would keep running:
+
+```bash
+docker compose -f compose/docker-compose.yml --profile "*" down
+docker compose -f compose/docker-compose.yml up --build -d --wait
+```
+
+Both keep the volumes: accounts, tables and files are there again when their service comes back. `compose/backup.sh` refuses a profile without Storage once the stack has stored files: go back to `backend` or `full` to back up.
+
+**Upgrading a stack set up before profiles existed:** add `COMPOSE_PROFILES=full` to `compose/.env`. Compose refuses to run until it is there.
+
+## Readiness, start and stop
+
+A container that runs is not always able to serve. Each service has two probes, neither of which shows any setting or secret:
+
+- `GET /healthz`: the process is alive. It stays 200 during an outage.
+- `GET /readyz`: the service can serve requests now, 200, or 503 with the state of what it needs: its database, the replication stream for realtime, the folder of the files for storage. The reason is only in the service's log. Through the gateway: `GET /rest/v1/readyz` with an API key.
+
+Compose asks for the second one, with the `healthcheck` command of each image. `docker compose ps` shows the result, and `up --wait` returns once every service of the profile is ready.
+
+| Event | What to expect |
+| --- | --- |
+| Start | Postgres, then `database-users`, which prepares the database users and ends, then the services, which run their migrations. A few seconds on an empty volume. Checked every second |
+| Slow start | A service has 2 minutes to become ready, then 3 more checks 10 seconds apart; then it is `unhealthy` and `up --wait` fails, about two and a half minutes after its start. The service itself goes on, and is ready when its migrations end. Add `--wait-timeout 180` to bound the whole command |
+| Outage | `unhealthy` after 3 failed checks, about 30 seconds; the gateway answers for the other services. Nothing is restarted: the service is ready again within seconds of what it needs, up to 30 seconds for realtime's stream |
+| Stop | A service takes no new request and gives those under way 10 seconds; Docker kills it after 15 seconds, Postgres after a minute |
+
+When a service stays `unhealthy`:
+
+```bash
+docker compose -f compose/docker-compose.yml ps
+docker compose -f compose/docker-compose.yml logs --since 10m rest | grep "not ready"
+docker compose -f compose/docker-compose.yml logs database-users
+```
+
+The second command gives the reason, the third one tells whether the database users could be prepared. If Postgres is down, start with it: `docker compose logs postgres`. Caddy has no check of its own: its log tells whether it got its certificates.
+
+`python3 compose/check-profiles.py` checks all of this on a disposable stack, built from the sibling checkouts on a local Docker engine: each profile with its own secrets only, delayed migrations, Postgres and the replication stream cut, a stop during a request, and changes of profile in both directions. It takes about 3 minutes once the images are built. CI runs it too.
+
 ## Run the released images on a server
 
 From an Infra checkout at the exact release tag, with `compose/.env` set as in the production guide, use the same Compose files for install, upgrades, backup and restore. Run these exports again in each shell. Example for Linux with Git and Docker Compose 2.24.4 or newer:
@@ -83,16 +138,16 @@ BASEVEO_VERSION=$(git describe --tags --exact-match --match 'v[0-9]*' HEAD) || e
 export BASEVEO_VERSION
 export COMPOSE_FILE=compose/docker-compose.yml:compose/docker-compose.production.yml:compose/docker-compose.release.yml
 docker compose config --quiet
-docker compose pull gateway auth rest realtime storage meta studio caddy
+docker compose pull --ignore-buildable
 docker compose build postgres
 docker compose up -d --no-build
 ```
 
-The last file replaces the seven application builds with images of the selected version. Only the PostgreSQL build context comes from this checkout. No sibling repositories are needed. The images are public: no registry login is needed. Verify the image digests against the release manifest. Check the overlays offline with `bash compose/check-release.sh` (Python 3 and Docker Compose), and the Caddy routes with `bash compose/check-caddy.sh` (Docker and jq).
+The last file replaces the seven application builds with images of the selected version. Only the PostgreSQL build context comes from this checkout. No sibling repositories are needed. The images are public: no registry login is needed. Verify the image digests against the release manifest. Check the overlays offline with `bash compose/check-release.sh` (Python 3 and Docker Compose), and the Caddy routes of each profile with `bash compose/check-caddy.sh` (Docker and jq).
 
 ## Production from source
 
-`compose/docker-compose.production.yml` goes on top of `docker-compose.yml` for a server: Caddy obtains TLS certificates for `BASEVEO_DOMAIN` and `STUDIO_DOMAIN`, two different host names, and is the only service published externally, on ports 80 and 443; on `BASEVEO_DOMAIN` it sends the public API's routes to the gateway (not `/meta/v1`, which runs any SQL with the `service_role` key: Studio reaches it inside the Docker network; to expose it, add `/meta/v1 /meta/v1/*` to the `@api` matcher of `compose/caddy/Caddyfile`) and answers 404 to anything else; on `STUDIO_DOMAIN` it serves Studio, after asking for `DASHBOARD_USERNAME` and its password, generated with `openssl rand -base64 24`, whose hash (`caddy hash-password`) goes in `DASHBOARD_PASSWORD_HASH`, between single quotes; the stack refuses to start without them; `DASHBOARD_ALLOWED_IPS`, optional, lists the addresses or ranges that may reach Studio, space separated: Caddy answers 403 to any other address before asking for the password, leaves the API's routes alone, and checks the address of the TCP peer, so behind another proxy or a CDN the list names that proxy; empty, Studio is reachable from anywhere; the gateway trusts its `X-Forwarded-For` (`TRUSTED_PROXIES`), so the rate limit still counts each client on its own; every service restarts with the server.
+`compose/docker-compose.production.yml` goes on top of `docker-compose.yml` for a server: Caddy obtains TLS certificates for `BASEVEO_DOMAIN` and `STUDIO_DOMAIN`, two different host names, and is the only service published externally, on ports 80 and 443; on `BASEVEO_DOMAIN` it sends the public API's routes to the gateway (not `/meta/v1`, which runs any SQL with the `service_role` key: Studio reaches it inside the Docker network; to expose it, add `/meta/v1 /meta/v1/*` to the `@api` matcher of `compose/caddy/Caddyfile`) and answers 404 to anything else; on `STUDIO_DOMAIN` it serves Studio, after asking for `DASHBOARD_USERNAME` and its password, generated with `openssl rand -base64 24`, whose hash (`caddy hash-password`) goes in `DASHBOARD_PASSWORD_HASH`, between single quotes; Caddy refuses to start without them (without Studio, in the smaller [profiles](#profiles), they are not used and there is no `STUDIO_DOMAIN`); `DASHBOARD_ALLOWED_IPS`, optional, lists the addresses or ranges that may reach Studio, space separated: Caddy answers 403 to any other address before asking for the password, leaves the API's routes alone, and checks the address of the TCP peer, so behind another proxy or a CDN the list names that proxy; empty, Studio is reachable from anywhere; the gateway trusts its `X-Forwarded-For` (`TRUSTED_PROXIES`), so the rate limit still counts each client on its own; every service restarts with the server.
 
 ```bash
 docker compose -f compose/docker-compose.yml -f compose/docker-compose.production.yml up --build -d
@@ -124,13 +179,15 @@ Leave the Google settings empty to keep the provider off. To enable it in Compos
 
 ## Postgres users
 
-No service connects as a superuser. On first start, on an empty volume, `compose/postgres/initdb/10-baseveo-users.sh` creates the `anon`, `authenticated` and `service_role` roles, then five users:
+No service connects as a superuser. On an empty volume and on every start (`database-users`), `compose/postgres/initdb/10-baseveo-users.sh` creates the `anon`, `authenticated` and `service_role` roles, then five users:
 
 - `baseveo_authenticator` (requests of rest, storage and realtime): `NOINHERIT`, a member of `anon`, `authenticated` and `service_role` only, owning nothing. Each request switches from it to the caller's role, so a `RESET ROLE` in a project's policy or function returns to it, and never to the owner of the project's tables. The three services check these attributes at start-up and refuse to serve otherwise.
 - `baseveo_platform` (migrations of rest and storage, and storage's own queries): owner of the internal schemas `baseveo`, `rest`, `storage` and `realtime`, of the `baseveo.*` helpers that policies call, and of the services' own tables. It is a member of `baseveo_api`, and `baseveo_realtime` is its only member.
 - `baseveo_api` (meta, the project's migrations with `baseveo db push --remote`): owner of the database, and therefore of the `public` schema and of what Studio creates there. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs. It also owns the two tables projects write policies on, `storage.objects` and `realtime.messages`, and the `baseveo_realtime` publication, since `CREATE POLICY` and `ALTER PUBLICATION ... ADD TABLE` need their owner. It is never a member of `baseveo_platform`.
 - `baseveo_auth` (auth): owner of the `auth` schema only.
 - `baseveo_realtime` (migrations and change stream of realtime): acts as `baseveo_platform`, with the additional `REPLICATION` attribute that logical replication requires.
+
+Every profile has the five users, with the same rights, but only those of its services can log in: `baseveo_auth` in all of them, `baseveo_realtime` in `backend` and `full`, the three others from `api` up. So in the `auth` profile, `baseveo db push --remote` cannot connect.
 
 The `baseveo` superuser (`POSTGRES_PASSWORD`) is only used by this script and for administration.
 
@@ -144,15 +201,14 @@ These protections do not apply to a superuser: never use `POSTGRES_PASSWORD` for
 
 ### Upgrading an existing volume
 
-On an existing volume, Postgres does not rerun its initialization scripts. Every upgrade that adds a user or changes their rights says so in its release notes: then add the missing passwords to `compose/.env` (`PLATFORM_DB_PASSWORD` for a volume created before `baseveo_platform`, generated as above), and, with the new release's Compose files and the stack stopped except Postgres:
+The `database-users` service runs the script on every start, before the services connect. An upgrade that adds a user says so in its release notes: add the missing passwords to `compose/.env` (`PLATFORM_DB_PASSWORD` for a volume created before `baseveo_platform`, generated as above), then, with the new release's Compose files:
 
 ```bash
-docker compose -f compose/docker-compose.yml up -d postgres
-docker compose -f compose/docker-compose.yml exec postgres bash /docker-entrypoint-initdb.d/10-baseveo-users.sh
-docker compose -f compose/docker-compose.yml up --build -d
+docker compose -f compose/docker-compose.yml down
+docker compose -f compose/docker-compose.yml up --build -d --wait
 ```
 
-The script creates the missing users, sets every password from `compose/.env`, transfers the superuser's objects to the service users and the internal schemas to `baseveo_platform`, keeping the privileges already granted and the project's policies, and installs the guard. Extension objects stay with their owner. Run it before starting the new services: they connect as `baseveo_platform` and fail until it exists. It can safely be run again, for example to replace a password after editing it in `compose/.env`: then restart the services that use it (`docker compose up -d`) so that they reconnect with the new value.
+The script creates the missing users, sets every password from `compose/.env`, transfers the superuser's objects to the service users and the internal schemas to `baseveo_platform`, keeping the privileges already granted and the project's policies, and installs the guard. Extension objects stay with their owner. It can safely be run again: to replace a password, edit it in `compose/.env` and run `docker compose up -d`, which runs the script and recreates the services that use it.
 
 Replace `BASEVEO_DB_URL` in the CI or shell that runs `baseveo db push --remote` if it used the superuser: only `baseveo_api` is accepted. Uninstall older `baseveo` binaries from developer machines and CI images after the upgrade. They cannot change the internal objects of an upgraded server, but they cannot push to it either.
 
@@ -238,10 +294,10 @@ This compiles vendored sources offline, generates disposable keys, binds only th
 For the upgrade from the previous release, the Rest, Realtime and CLI checkouts must also be present and hold its tag:
 
 ```bash
-env -i HOME="$HOME" PATH="$PATH" bash compose/check-upgrade.sh baseveo-postgres:latest v0.10.0
+env -i HOME="$HOME" PATH="$PATH" bash compose/check-upgrade.sh baseveo-postgres:latest v0.11.1
 ```
 
-This runs the previous release with its own services and CLI, applies a project migration with policies on `storage.objects` and `realtime.messages`, backs it up, then upgrades it in place as described above. It checks the owners and the guard, the files, rows, account and second factor, that the previous CLI is refused without any change, that the current CLI refuses a superuser and `baseveo_platform` and applies as `baseveo_api` without changing internal objects, and restores both backups on fresh installs.
+This runs the previous release with its own services and CLI, applies a project migration with policies on `storage.objects` and `realtime.messages`, backs it up, then upgrades it in place as described above. It checks the owners and the guard, the files, rows, account and second factor, that the previous CLI changes no internal object (up to v0.10, it is refused), that the current CLI refuses a superuser and `baseveo_platform` and applies as `baseveo_api` without changing internal objects, and restores both backups on fresh installs.
 
 ## Checking the configuration
 

@@ -21,11 +21,11 @@ volumes:
     name: files-${COMPOSE_PROJECT_NAME}
 YAML
 if [[ -n ${1:-} ]]; then
-  printf 'services:\n  postgres:\n    build: !reset null\n    image: %s\n    pull_policy: never\n' "$1" >> local.yml
+  printf 'services:\n  postgres:\n    build: !reset null\n    image: %s\n    pull_policy: never\n  database-users:\n    image: %s\n' "$1" "$1" >> local.yml
 fi
 cleanup() {
   local failed=0
-  export COMPOSE_FILE=docker-compose.yml:docker-compose.restore-test.yml:local.yml
+  export COMPOSE_FILE=docker-compose.yml:docker-compose.restore-test.yml:local.yml COMPOSE_PROFILES=full
   for name in "$primary" "$secondary"; do
     docker compose -p "$name" down --volumes || failed=1
   done
@@ -144,21 +144,14 @@ verify "$secondary"
 # Only an explicitly disabled profile may use the database-only format.
 unset COMPOSE_PROJECT_NAME
 docker compose down --volumes
-cat > profile.yml <<'YAML'
-services:
-  storage:
-    profiles: [files]
-  gateway:
-    depends_on: !reset []
-YAML
-export COMPOSE_FILE=$COMPOSE_FILE:profile.yml
+export COMPOSE_PROFILES=auth
 expected="invalid backup" reject ./restore.sh archive
 docker compose up --detach --wait postgres
 sql -c "CREATE TABLE accounts AS SELECT 'fixture' AS name"
 ./backup.sh minimal
 [[ -e minimal/storage.disabled && ! -e minimal/storage.tar ]]
 docker compose down --volumes
-COMPOSE_PROFILES=files expected="invalid backup" reject ./restore.sh minimal
+COMPOSE_PROFILES=full expected="invalid backup" reject ./restore.sh minimal
 ./restore.sh minimal
 docker compose up --detach --wait postgres
 test "$(sql -c 'SELECT name FROM accounts')" = fixture

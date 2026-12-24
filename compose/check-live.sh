@@ -56,6 +56,8 @@ services:
     build: !reset null
     image: ${1:?pass the name of a local Baseveo Postgres image}
     pull_policy: never
+  database-users:
+    image: $1
   gateway:
     build: !reset null
     image: $image

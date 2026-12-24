@@ -5,7 +5,7 @@
 # baseveo-* checkouts holding the previous release's tag. Only the gateway and Postgres publish
 # random loopback ports.
 #
-#   bash compose/check-upgrade.sh <postgres image> <previous release tag, such as v0.10.0>
+#   bash compose/check-upgrade.sh <postgres image> <previous release tag, such as v0.11.1>
 set -euo pipefail
 cd "$(dirname "$0")"
 here=$PWD
@@ -76,6 +76,11 @@ for key in POSTGRES_PASSWORD API_DB_PASSWORD AUTH_DB_PASSWORD REALTIME_DB_PASSWO
 done
 for version in previous current; do
   cp "$environment" "$fixture/$version/compose/.env"
+  # The previous release may not have this service: only change the image where it does.
+  users=
+  if grep -q '^  database-users:' "$fixture/$version/compose/docker-compose.yml"; then
+    users=$(printf '  database-users:\n    image: %s' "$postgres_image")
+  fi
   cat > "$fixture/$version/compose/live.yml" <<YAML
 services:
   postgres:
@@ -83,6 +88,7 @@ services:
     image: $postgres_image
     pull_policy: never
     ports: !override ["127.0.0.1::5432"]
+$users
   gateway:
     build: !reset null
     image: upgrade-$version-$identifier
@@ -107,4 +113,4 @@ services:
     entrypoint: /storage
 YAML
 done
-python3 "$here/check-upgrade.py" "$fixture" "$identifier"
+python3 "$here/check-upgrade.py" "$fixture" "$identifier" "$previous"

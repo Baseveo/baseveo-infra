@@ -4,11 +4,12 @@ Baseveo deployment configuration. No application code here.
 
 ## Commands
 
+- `bash compose/check-ssr-keys.sh`: the application keys reach the gateway only (starts nothing)
 - `docker compose -f compose/docker-compose.yml config --quiet`: validates the configuration (requires `compose/.env`, see `compose/.env.example`)
 - `compose/backup.sh [folder]` and `compose/restore.sh <folder>`: back up and restore the database and storage files of the Compose stack
 - `bash compose/check-roles.sh`: Postgres users, owners of the internal objects and the `baseveo_guard` event triggers, on a fresh volume and on an upgraded one (local Docker only)
 - `bash compose/check-upgrade.sh <postgres image> <previous tag>`: upgrade of a previous release in place and restore of both backups, with the real services and CLIs of the sibling checkouts (local Docker only)
-- `python3 compose/check-profiles.py`: the four profiles with the real services of the sibling checkouts: start-up, outages, stop, change of profile (local Docker only, about 3 minutes once the images are built)
+- `python3 compose/check-profiles.py`: the four profiles with the real services of the sibling checkouts: start-up, outages, stop, change of profile, sessions of server-rendered applications (local Docker only, about 3 minutes once the images are built)
 - CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): `docker compose config` with `compose/.env.example`, alone and with `compose/docker-compose.production.yml`, then the stack's Postgres started alone, where each extension of the image is enabled and used, then `compose/check-roles.sh`; `compose/check-profiles.py` with the `main` branch of each service
 - DCO (`.github/workflows/dco.yml`, on every pull request): fails if a commit is not signed off by its own author; rules in `CONTRIBUTING.md` of `Baseveo/.github`
 - Security (`.github/workflows/security.yml`, on every push to `main`, every pull request and every Monday): gitleaks on the whole history and zizmor on the workflows, through the workflow shared in `Baseveo/.github` and pinned to one of its commits; false positives of gitleaks go in `.gitleaksignore`

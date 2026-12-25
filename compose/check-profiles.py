@@ -50,6 +50,8 @@ required = {
     "full": ("META_SERVICE_SECRET",),
 }
 settings = {}
+# The keys of two server-rendered applications.
+applications = {name: secrets.token_hex(32) for name in ("web", "other")}
 credentials = {"email": "profiles@example.org", "password": secrets.token_hex(20)}
 contents = secrets.token_bytes(4096)
 port = 0
@@ -111,8 +113,10 @@ def health(name):
     return containers()[name]["Health"]
 
 
-def request(path, body=None, *, status=200, token=None, admin=False, method=None, timeout=30):
+def request(path, body=None, *, status=200, token=None, admin=False, method=None, timeout=30, application=None):
     headers = {"apikey": settings["SERVICE_ROLE_KEY" if admin else "ANON_KEY"]}
+    if application:
+        headers["Baseveo-Application-Key"] = applications[application]
     if token:
         headers["Authorization"] = "Bearer " + token
     if isinstance(body, dict):
@@ -275,6 +279,41 @@ def check_outages():
     step("meta stopped during a query, which got its answer, then back")
 
 
+def check_application_sessions():
+    """The sessions of server-rendered applications survive restarts, not a sign-out."""
+    if "SSR_APPLICATION_KEYS" not in (here.parent.parent / "baseveo-gateway" / "README.md").read_text():
+        step("SKIPPED: this gateway has no sessions for server-rendered applications")
+        return
+    session = request("/auth/v1/token?grant_type=password", credentials, application="web")
+    expect("access_token" not in session, "an application received a token")
+    credential = session["session"]["credential"]
+
+    def notes(application="web"):
+        return request("/rest/v1/notes?select=title", token=credential, application=application, status=None)
+
+    expect(notes() == (200, [{"title": "kept"}]), f"the application's user reads {notes()}")
+    status, body = notes("other")
+    expect(status == 401 and body["error"] == "invalid_session", f"another application got {status} {body}")
+
+    compose("stop", "postgres")
+    begun = time.monotonic()
+    status, body = notes()
+    expect(status == 503 and time.monotonic() - begun < 4, f"without Postgres: {status} {body}")
+    compose("start", "postgres")
+    wait_for(lambda: notes()[0] == 200, "the session is back with Postgres")
+    compose("restart", "auth", "gateway")
+    wait_for(lambda: health("gateway") == "healthy" and health("auth") == "healthy", "gateway and auth are back")
+    global port
+    port = int(compose("port", "gateway", "8000").split(":")[-1])
+    wait_for(lambda: notes()[0] == 200, "the session outlives a restart")
+
+    request("/auth/v1/logout", b"", token=credential, application="web", status=204)
+    status, body = notes()
+    expect(status == 401 and body["reason"] == "session_revoked", f"after the sign-out: {status} {body}")
+    expect(credential not in compose("logs"), "a log holds the credential")
+    step("application session: kept through an outage and restarts, over at sign-out")
+
+
 def check_slow_migrations():
     """The services wait for the lock of the migrations, and up waits for the services."""
     compose("--profile", "*", "down")
@@ -343,10 +382,12 @@ try:
     step("images built")
     keys = compose("run", "--rm", "--no-deps", "auth", "generate-signing-key")
     settings.update(line.split("=", 1) for line in keys.splitlines() if line.startswith("JWT_"))
+    settings["SSR_APPLICATION_KEYS"] = ",".join(f"{name}:{key}" for name, key in applications.items())
     settings["MFA_ENCRYPTION_KEY"] = base64.b64encode(secrets.token_bytes(32)).decode()
 
     check_growth()
     check_outages()
+    check_application_sessions()
     check_slow_migrations()
     check_reduction()
     check_refusals()

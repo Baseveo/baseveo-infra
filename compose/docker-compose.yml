@@ -107,6 +107,11 @@ services:
       ANON_KEY: ${ANON_KEY:?set ANON_KEY in compose/.env}
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?set SERVICE_ROLE_KEY in compose/.env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      # The servers that render pages for signed-in users, as "name:key"; none when empty. Then
+      # their limits per minute, for each application; empty: the gateway's defaults.
+      SSR_APPLICATION_KEYS: ${SSR_APPLICATION_KEYS:-}
+      SSR_APPLICATION_RATE_LIMIT_PER_MINUTE: ${SSR_APPLICATION_RATE_LIMIT_PER_MINUTE:-}
+      SSR_APPLICATION_AUTH_RATE_LIMIT_PER_MINUTE: ${SSR_APPLICATION_AUTH_RATE_LIMIT_PER_MINUTE:-}
       # One secret per service: the gateway sends each service its own, and a service only
       # knows its own, so a compromised service cannot call another one.
       AUTH_SERVICE_SECRET: ${AUTH_SERVICE_SECRET:?set AUTH_SERVICE_SECRET in compose/.env}
@@ -158,6 +163,9 @@ services:
       SIGNUP_ENABLED: ${SIGNUP_ENABLED:-true}
       # true opens POST /auth/v1/anonymous; needs SIGNUP_ENABLED=true.
       ANONYMOUS_SIGN_IN_ENABLED: ${ANONYMOUS_SIGN_IN_ENABLED:-false}
+      # How long the sessions of server-rendered applications last. Empty: auth's defaults.
+      SSR_SESSION_INACTIVITY: ${SSR_SESSION_INACTIVITY:-}
+      SSR_SESSION_LIFETIME: ${SSR_SESSION_LIFETIME:-}
       # Application page that email links open; required with SMTP_HOST.
       PUBLIC_URL: ${PUBLIC_URL:-}
       OAUTH_GOOGLE_CLIENT_ID: ${OAUTH_GOOGLE_CLIENT_ID:-}

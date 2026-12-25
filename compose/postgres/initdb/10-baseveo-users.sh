@@ -9,7 +9,8 @@
 #                     so the schema rest exposes and everything Studio creates in it, plus the
 #                     tables projects write policies on (storage.objects, realtime.messages)
 #                     and the realtime publication. Member of the three request roles.
-#   baseveo_auth      auth. Owns the auth schema and nothing else: no other service reads it.
+#   baseveo_auth      auth. Owns the auth schema and nothing else. No other service reads it:
+#                     realtime may only run auth.open_credentials, which auth grants it.
 #   baseveo_realtime  realtime. Acts as baseveo_platform, plus the REPLICATION attribute that
 #                     logical replication needs; baseveo_platform does not get it.
 #   baseveo_authenticator

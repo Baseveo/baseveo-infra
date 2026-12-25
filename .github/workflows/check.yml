@@ -64,6 +64,8 @@ jobs:
           test "$(limits)" = '["500","2","3","1m","1048576"]'
       - name: Check that only auth gets the MFA keys, and that a keyring file stays out of the configuration
         run: bash compose/check-mfa-keys.sh
+      - name: Check that only the gateway gets the application keys
+        run: bash compose/check-ssr-keys.sh
       # Checks the file and its variables with the example values; the service repos are not
       # cloned, so nothing is built.
       - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env config --quiet --no-path-resolution

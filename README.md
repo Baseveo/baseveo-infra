@@ -127,7 +127,7 @@ docker compose -f compose/docker-compose.yml logs database-users
 
 The second command gives the reason, the third one tells whether the database users could be prepared. If Postgres is down, start with it: `docker compose logs postgres`. Caddy has no check of its own: its log tells whether it got its certificates.
 
-`python3 compose/check-profiles.py` checks all of this on a disposable stack, built from the sibling checkouts on a local Docker engine: each profile with its own secrets only, delayed migrations, Postgres and the replication stream cut, a stop during a request, and changes of profile in both directions. It takes about 3 minutes once the images are built. CI runs it too.
+`python3 compose/check-profiles.py` checks all of this on a disposable stack, built from the sibling checkouts on a local Docker engine: each profile with its own secrets only, delayed migrations, Postgres and the replication stream cut, a stop during a request, changes of profile in both directions, and the sessions of server-rendered applications during a restart, an outage and a sign-out. It takes about 3 minutes once the images are built. CI runs it too.
 
 ## Run the released images on a server
 
@@ -176,6 +176,26 @@ psql -h 127.0.0.1 -p 54329 -U baseveo_api -d baseveo -W -c 'SELECT 1'
 ## Google sign-in
 
 Leave the Google settings empty to keep the provider off. To enable it in Compose, set `PUBLIC_URL` to the gateway origin, for example `https://api.example.com`, and `SITE_URL` to your application URL. Register `https://api.example.com/auth/v1/callback` with your own host at Google. Set `OAUTH_GOOGLE_CLIENT_ID` and `OAUTH_GOOGLE_CLIENT_SECRET` in the server's private `compose/.env`. Recreate auth and check the providers in `GET /auth/v1/settings` with the public project key.
+
+## Server-rendered applications
+
+An application that renders pages on its own server, such as Next.js, Nuxt, SvelteKit or TanStack Start, keeps its sessions in a protected cookie with [`@baseveo/ssr`](https://github.com/baseveo/baseveo-js/tree/main/packages/ssr). The gateway must know it by a key of its own:
+
+```bash
+key=$(openssl rand -hex 32)
+sed -i "s|^SSR_APPLICATION_KEYS=.*|SSR_APPLICATION_KEYS=web:$key|" compose/.env
+docker compose -f compose/docker-compose.yml up -d gateway
+echo "$key"
+```
+
+Give the key to that application's server only, as `BASEVEO_APPLICATION_KEY`. It opens no session and reads no private row by itself, but a browser must never have it.
+
+- **Several applications**: `web:<key>,admin:<key>`. A session opened by one is refused to the other.
+- **Replacing a key**: list the name twice, `web:<old key>,web:<new key>`, restart the gateway, give the application the new key, then remove the old one and restart the gateway. Nobody is signed out.
+- **Removing a name** and restarting the gateway stops its sessions.
+- **On the same server**: serve the application over TLS, under a domain of its own. To call the gateway without going through Caddy, join the application to the stack's `default` network and use `internalUrl: 'http://gateway:8000'`. Never join it to `edge`: the gateway trusts what the containers there say about visitors' addresses.
+
+`SSR_SESSION_INACTIVITY` (7 days) and `SSR_SESSION_LIFETIME` (30 days) say how long a session lasts. The sessions are in PostgreSQL, so `compose/backup.sh` saves them, and restarting the services or the application signs nobody out. When PostgreSQL does not answer, these applications get a 503 for signed-in users within 2 seconds.
 
 ## Postgres users
 

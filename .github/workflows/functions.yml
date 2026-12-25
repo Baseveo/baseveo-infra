@@ -1,0 +1,82 @@
+# The service of services/functions: its tests, and real sandboxes with the rights of the contract
+# on both architectures. The times it prints are only information. Nothing is published.
+name: functions
+
+on:
+  push:
+    branches: [main]
+    paths: ["services/functions/**", ".github/workflows/functions.yml"]
+  pull_request:
+    paths: ["services/functions/**", ".github/workflows/functions.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: services/functions
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/functions/go.mod
+          cache: false
+      # Dependencies come from vendor/: nothing is downloaded, baseveo-go included.
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          working-directory: services/functions
+      - name: Start a disposable Postgres
+        run: |
+          docker run --detach --name test-db --env POSTGRES_PASSWORD=test --publish 127.0.0.1:5432:5432 postgres:18
+          for attempt in $(seq 60); do
+            docker exec test-db pg_isready --host 127.0.0.1 --username postgres && exit 0
+            sleep 1
+          done
+          docker logs test-db
+          exit 1
+      - run: make build test test-integration
+        env:
+          BASEVEO_FUNCTIONS_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
+
+  sandboxes:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: services/functions/tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Describe the host
+        run: |
+          uname -srm; nproc; free -m | sed -n 2p
+          docker version --format '{{.Server.Version}}'; docker info --format '{{.SecurityOptions}} cgroup v{{.CgroupVersion}}'
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+      - name: Allow the sandbox in AppArmor
+        run: sudo apparmor_parser --replace ../docker/apparmor.profile
+      - run: docker compose build --quiet
+      - run: docker compose up --detach
+        env:
+          APPARMOR_PROFILE: baseveo-functions
+      - run: python3 -u check.py
+      - name: Refuse to run without the rights that isolation needs
+        run: bash check-refusal.sh
+      - if: failure()
+        run: docker compose logs --tail 60; sudo dmesg | grep -i apparmor | tail -20

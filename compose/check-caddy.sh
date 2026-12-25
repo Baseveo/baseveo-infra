@@ -5,6 +5,12 @@
 # file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+files=$(cat compose/caddy/Caddyfile compose/caddy/studio/*.caddy | sha256sum | cut -c1-12)
+grep -Fqx "      com.baseveo.caddy-files: $files" compose/docker-compose.production.yml || {
+  echo "Set com.baseveo.caddy-files to $files in compose/docker-compose.production.yml:" \
+    "without it, an upgrade keeps the old Caddy configuration" >&2
+  exit 1
+}
 # The routes of a profile; the other arguments are more settings of the container.
 adapt() {
   local profile=$1
@@ -20,7 +26,8 @@ adapt full "${studio[@]}" |
   jq -e '
     def site($host): [.apps.http.servers[].routes[] | select(.match[0].host == [$host])];
     (site("api.example.com") | [.. | .dial? // empty] | unique) == ["gateway:8000"]
-    and (site("api.example.com") | [.. | .path? // empty | .[]] | index("/meta/v1") == null)
+    and (site("api.example.com") | [.. | .path? // empty | .[]]
+      | index("/meta/v1") == null and index("/functions/v1/*") != null)
     and (site("studio.example.com") | [.. | .dial? // empty] | unique) == ["studio:8080"]
     and (site("studio.example.com") | [.. | .handler? // empty] | index("authentication") != null)
   ' >/dev/null || { echo "Unexpected routes in compose/caddy/Caddyfile" >&2; exit 1; }

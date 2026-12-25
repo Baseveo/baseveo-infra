@@ -416,6 +416,7 @@ func TestAnAsynchronousCallRunsOnceWithItsCaller(t *testing.T) {
 		_, answer, _ = stack.send(ada, "GET", "/executions/"+id, "")
 		return answer["status"] == functions.StatusSucceeded
 	}, 10*time.Second, 50*time.Millisecond)
+	assert.InDelta(t, 1, answer["version"], 0)
 	call, body := stack.runner.last(t)
 	assert.Equal(t, []string{"POST", "/a", "b=c", "body", "Bearer token", "async", "ada", id},
 		[]string{call.Method, call.Path, call.RawQuery, body, call.Header.Get("Authorization"), call.Facts.Trigger, call.Facts.User.ID, call.Facts.ExecutionID})

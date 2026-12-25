@@ -175,7 +175,7 @@ for name in ("stream", "stream-fresh"):
 
 # A WebSocket, written by hand to need no library
 client = socket.create_connection(("127.0.0.1", 8006), timeout=10)
-lines = ["GET /socket HTTP/1.1", "Host: test", "Connection: Upgrade", "Upgrade: websocket", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=="]
+lines = ["GET /socket HTTP/1.1", "Host: test", "Connection: Upgrade", "Upgrade: websocket", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: " + base64.b64encode(b"sixteen bytes...").decode()]
 client.sendall("\r\n".join(lines + [f"{name}: {value}" for name, value in {**GATEWAY, **VISITOR}.items()] + ["", ""]).encode())
 stream = client.makefile("rb")
 status = stream.readline()

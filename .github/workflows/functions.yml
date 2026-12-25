@@ -1,13 +1,14 @@
-# The service of services/functions: its tests, and real sandboxes with the rights of the contract
-# on both architectures. The times it prints are only information. Nothing is published.
+# Edge functions: the tests of services/functions, real sandboxes with the rights of the contract on
+# both architectures, and the whole stack with the real services. The times it prints are only
+# information. Nothing is published.
 name: functions
 
 on:
   push:
     branches: [main]
-    paths: ["services/functions/**", ".github/workflows/functions.yml"]
+    paths: &paths ["services/functions/**", "compose/**", ".github/workflows/functions.yml"]
   pull_request:
-    paths: ["services/functions/**", ".github/workflows/functions.yml"]
+    paths: *paths
 
 permissions:
   contents: read
@@ -72,7 +73,7 @@ jobs:
       - name: Allow the sandbox in AppArmor
         run: sudo apparmor_parser --replace ../docker/apparmor.profile
       - run: docker compose build --quiet
-      - run: docker compose up --detach
+      - run: docker compose up --detach --wait
         env:
           APPARMOR_PROFILE: baseveo-functions
       - run: python3 -u check.py
@@ -80,3 +81,35 @@ jobs:
         run: bash check-refusal.sh
       - if: failure()
         run: docker compose logs --tail 60; sudo dmesg | grep -i apparmor | tail -20
+
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: baseveo-infra
+          persist-credentials: false
+      - name: Fetch the services and record their revisions
+        env:
+          # The repositories are public: the token only raises the API's rate limit.
+          GH_TOKEN: ${{ github.token }}
+          # A change that needs several repositories has the same branch in each: its own services,
+          # and main for the others.
+          BRANCH: ${{ github.head_ref || 'main' }}
+        run: |
+          set -euo pipefail
+          for name in gateway auth rest realtime storage meta studio; do
+            repo=Baseveo/baseveo-$name
+            sha=$(gh api "repos/$repo/commits/heads%2F${BRANCH//\//%2F}" --jq .sha 2>/dev/null) ||
+              sha=$(gh api "repos/$repo/commits/main" --jq .sha)
+            mkdir "baseveo-$name"
+            gh api "repos/$repo/tarball/$sha" | tar -xz --strip-components=1 -C "baseveo-$name"
+            echo "- [$repo@$sha](https://github.com/$repo/commit/$sha)" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Allow the sandbox in AppArmor
+        run: sudo apparmor_parser --replace baseveo-infra/services/functions/docker/apparmor.profile
+      - run: python3 -u baseveo-infra/compose/check-functions.py

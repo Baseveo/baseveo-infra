@@ -1,0 +1,88 @@
+# Edge functions, on top of docker-compose.yml (and the other overlays), in any profile:
+#   docker compose -f compose/docker-compose.yml -f compose/docker-compose.functions.yml up --build -d
+# Each function runs in a gVisor sandbox. The host needs Linux with cgroups v2, Docker 28.4 or later
+# and, on Ubuntu and Debian, an AppArmor profile, loaded once and again after each upgrade:
+#   sudo install -m 0644 services/functions/docker/apparmor.profile /etc/apparmor.d/baseveo-functions
+#   sudo apparmor_parser --replace /etc/apparmor.d/baseveo-functions
+# The service checks all this when it starts. It runs no function on a host that cannot isolate one,
+# and says why. README, "Edge functions".
+
+services:
+  # Without a password the user cannot log in. It exists in every profile.
+  postgres:
+    environment: &password
+      FUNCTIONS_DB_PASSWORD: ${FUNCTIONS_DB_PASSWORD:?set FUNCTIONS_DB_PASSWORD in compose/.env}
+  database-users:
+    environment: *password
+
+  gateway:
+    environment:
+      # Turns /functions/v1 on.
+      FUNCTIONS_SERVICE_SECRET: ${FUNCTIONS_SERVICE_SECRET:?set FUNCTIONS_SERVICE_SECRET in compose/.env}
+      # Limits per minute; empty: the gateway's defaults.
+      FUNCTIONS_RATE_LIMIT_PER_MINUTE: ${FUNCTIONS_RATE_LIMIT_PER_MINUTE:-}
+      FUNCTIONS_AUTH_RATE_LIMIT_PER_MINUTE: ${FUNCTIONS_AUTH_RATE_LIMIT_PER_MINUTE:-}
+      FUNCTIONS_KEYLESS_RATE_LIMIT_PER_MINUTE: ${FUNCTIONS_KEYLESS_RATE_LIMIT_PER_MINUTE:-}
+      CORS_ALLOWED_HEADERS: ${CORS_ALLOWED_HEADERS:-}
+    depends_on:
+      functions:
+        condition: service_started
+        required: false
+
+  functions:
+    # Anchors are file-local. CI checks the resolved options on every service.
+    logging:
+      driver: local
+      options:
+        max-size: "20m"
+        max-file: "5"
+    # The image of a release, or this checkout: docker compose build functions.
+    image: ghcr.io/baseveo/baseveo-functions:${BASEVEO_VERSION:-local}
+    build: ../services/functions
+    # Longer than the longest call a client waits for, 150 seconds: calls under way end first.
+    stop_grace_period: 160s
+    healthcheck:
+      test: ["CMD", "/functions", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
+    environment:
+      PORT: "8006"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${FUNCTIONS_SERVICE_SECRET}
+      # Owns the schema baseveo_functions only. Functions never get this address.
+      DATABASE_URL: postgres://baseveo_functions:${FUNCTIONS_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # The only internal address a function reaches, through the proxy of the service.
+      GATEWAY_ADDRESS: gateway:8000
+      ANON_KEY: ${ANON_KEY:?set ANON_KEY in compose/.env}
+      FUNCTIONS_ENCRYPTION_KEYS: ${FUNCTIONS_ENCRYPTION_KEYS:?set FUNCTIONS_ENCRYPTION_KEYS in compose/.env}
+      # Empty: the defaults of the service.
+      FUNCTIONS_ALLOWED_HOSTS: ${FUNCTIONS_ALLOWED_HOSTS:-}
+      FUNCTIONS_PROCESSES: ${FUNCTIONS_PROCESSES:-}
+      FUNCTIONS_MAX_TIMEOUT: ${FUNCTIONS_MAX_TIMEOUT:-}
+      FUNCTIONS_MAX_CPU: ${FUNCTIONS_MAX_CPU:-}
+      FUNCTIONS_MAX_MEMORY_MIB: ${FUNCTIONS_MAX_MEMORY_MIB:-}
+      FUNCTIONS_RETENTION: ${FUNCTIONS_RETENTION:-}
+    # The rights of the contract, and no other. The three capabilities only serve to hand the
+    # container's cgroup to a user who is not root: they are gone before the service serves.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges
+      - seccomp=../services/functions/docker/seccomp.json
+      - writable-cgroups=true
+      - apparmor=${FUNCTIONS_APPARMOR_PROFILE:-baseveo-functions}
+    cgroup: private
+    read_only: true
+    tmpfs:
+      - /run/calls:size=256m,mode=0700,uid=65532,gid=65532
+      - /tmp:size=16m,mode=1777
+    # Keeps the share of the other services, whatever the functions do.
+    mem_limit: ${FUNCTIONS_MEMORY:-3g}
+    pids_limit: 4096
+    restart: unless-stopped
+    depends_on:
+      database-users:
+        condition: service_completed_successfully

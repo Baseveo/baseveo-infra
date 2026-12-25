@@ -83,7 +83,7 @@ func (invalid *InvalidError) Error() string { return invalid.Parameter + ": " + 
 var validName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // reserved are the first segments that the service keeps for itself.
-var reserved = []string{"admin", "executions"}
+var reserved = []string{"admin", "executions", "healthz", "readyz"}
 
 // ValidName tells whether name can name a function.
 func ValidName(name string) bool {

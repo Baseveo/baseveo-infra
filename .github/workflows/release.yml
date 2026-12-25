@@ -1,7 +1,7 @@
 # Runs when a version tag (v1.2.3, v1.2.3-rc.1) is pushed, with the same tag as the services:
 # publishes the GitHub release with notes built from the commits since the previous version.
-# Infra builds no image: the tag names the Compose files and scripts that match the images of
-# that version.
+# The tag names the Compose files and scripts that match the images of that version. Infra only
+# builds the image of edge functions, while their service lives in services/functions.
 name: release
 
 on:
@@ -42,10 +42,62 @@ jobs:
           echo "20764a33a19fdfcaee3ed06ee39eb506e6f58f0b5fb3726b2b29ddbe51f183c7  $verifier" | sha256sum --check --status
           python3 -I "$verifier" -- platform "$VERSION"
 
-  # The only job: there is nothing to build.
+  image:
+    needs: authorize
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Some steps of the image run on the platform it is for.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/baseveo/baseveo-functions
+          # The raw tag keeps its v, as the CLI asks for it: ghcr.io/baseveo/baseveo-functions:v1.2.3.
+          tags: type=semver,pattern={{raw}}
+          labels: org.opencontainers.image.licenses=Apache-2.0
+      - name: Verify the release qualification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASEVEO_QUALIFICATION_KEY: ${{ vars.BASEVEO_QUALIFICATION_KEY }}
+          BASEVEO_REVIEW_KEY: ${{ vars.BASEVEO_REVIEW_KEY }}
+          VERSION: ${{ github.ref_name }}
+          APPROVAL: ${{ needs.authorize.outputs.approval }}
+        run: |
+          verifier=$(mktemp)
+          gh api repos/Baseveo/.github/git/blobs/3c2aff19142c472533ebd773d10d19ea3eb27401 --jq .content | base64 --decode > "$verifier"
+          echo "20764a33a19fdfcaee3ed06ee39eb506e6f58f0b5fb3726b2b29ddbe51f183c7  $verifier" | sha256sum --check --status
+          python3 -I "$verifier" --expected "$APPROVAL" -- platform "$VERSION"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: services/functions
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Reported by /healthz, so that a self-hoster can tell which version is running.
+          build-args: VERSION=${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Published once the image is pushed, so that a release never names a missing image.
   notes:
     environment: release
-    needs: authorize
+    needs: [authorize, image]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

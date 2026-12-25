@@ -253,7 +253,7 @@ func specification(folder, code string, settings functions.Settings, addresses [
 		"hostname":   "function",
 		"root":       map[string]any{"path": "/rootfs", "readonly": true},
 		"process": map[string]any{
-			"user": map[string]int{"uid": 0, "gid": 0}, "cwd": "/", "args": arguments, "env": list,
+			"user": map[string]int{"uid": 0, "gid": 0}, "cwd": "/function", "args": arguments, "env": list,
 			"capabilities": map[string]any{}, "noNewPrivileges": true,
 			"rlimits": []map[string]any{{"type": "RLIMIT_NOFILE", "hard": 1024, "soft": 1024}},
 		},

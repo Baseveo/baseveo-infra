@@ -11,6 +11,7 @@
 #                     and the realtime publication. Member of the three request roles.
 #   baseveo_auth      auth. Owns the auth schema and nothing else. No other service reads it:
 #                     realtime may only run auth.open_credentials, which auth grants it.
+#   baseveo_functions edge functions. Owns the baseveo_functions schema and nothing else.
 #   baseveo_realtime  realtime. Acts as baseveo_platform, plus the REPLICATION attribute that
 #                     logical replication needs; baseveo_platform does not get it.
 #   baseveo_authenticator
@@ -20,7 +21,7 @@
 #                     check this at start-up. baseveo_api and baseveo_realtime only run their
 #                     migrations and the services' own queries.
 #
-# baseveo_platform, baseveo_auth and baseveo_realtime resolve names only in pg_catalog, whatever
+# baseveo_platform, baseveo_auth, baseveo_functions and baseveo_realtime resolve names only in pg_catalog, whatever
 # search_path baseveo_api, the owner of the database, sets on it.
 #
 # CREATE POLICY needs the table's owner, so the policy tables stay with baseveo_api. The
@@ -51,7 +52,11 @@ case "${BASEVEO_PROFILE:-full}" in
     exit 1
     ;;
 esac
-export api_login realtime_login
+# Edge functions belong to no profile: their password turns them on.
+functions_login=NOLOGIN
+if [[ -n ${FUNCTIONS_DB_PASSWORD:-} ]]; then functions_login=LOGIN; fi
+export FUNCTIONS_DB_PASSWORD=${FUNCTIONS_DB_PASSWORD:-}
+export api_login realtime_login functions_login
 
 : "${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD is required}"
 if [[ $api_login == LOGIN ]]; then
@@ -74,9 +79,11 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'S
 \getenv realtime_password REALTIME_DB_PASSWORD
 \getenv authenticator_password AUTHENTICATOR_DB_PASSWORD
 \getenv platform_password PLATFORM_DB_PASSWORD
+\getenv functions_password FUNCTIONS_DB_PASSWORD
 \getenv database POSTGRES_DB
 \getenv api_login api_login
 \getenv realtime_login realtime_login
+\getenv functions_login functions_login
 
 BEGIN;
 
@@ -91,13 +98,14 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'service_role')
 \gexec
 
 SELECT format('CREATE ROLE %I', name)
-FROM unnest(ARRAY['baseveo_platform', 'baseveo_api', 'baseveo_auth', 'baseveo_realtime', 'baseveo_authenticator']) AS name
+FROM unnest(ARRAY['baseveo_platform', 'baseveo_api', 'baseveo_auth', 'baseveo_functions', 'baseveo_realtime', 'baseveo_authenticator']) AS name
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name)
 \gexec
 -- Attributes are set on every run, so an upgraded or hand-edited user ends up the same.
 ALTER ROLE baseveo_platform :api_login NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'platform_password';
 ALTER ROLE baseveo_api :api_login NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'api_password';
 ALTER ROLE baseveo_auth LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'auth_password';
+ALTER ROLE baseveo_functions :functions_login NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'functions_password';
 ALTER ROLE baseveo_realtime :realtime_login NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION NOBYPASSRLS PASSWORD :'realtime_password';
 ALTER ROLE baseveo_authenticator :api_login NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'authenticator_password';
 -- baseveo_api owns the database, so ALTER DATABASE SET search_path is its to change, and so are
@@ -107,6 +115,7 @@ ALTER ROLE baseveo_authenticator :api_login NOINHERIT NOSUPERUSER NOCREATEDB NOC
 -- The request sessions keep the database's search_path: they run the project's own code.
 ALTER ROLE baseveo_platform SET search_path = pg_catalog, pg_temp;
 ALTER ROLE baseveo_auth SET search_path = pg_catalog, pg_temp;
+ALTER ROLE baseveo_functions SET search_path = pg_catalog, pg_temp;
 ALTER ROLE baseveo_realtime SET search_path = pg_catalog, pg_temp;
 
 -- The requests of rest, storage and realtime switch from baseveo_authenticator to one of these,
@@ -126,11 +135,12 @@ GRANT baseveo_platform TO baseveo_realtime;
 ALTER ROLE baseveo_realtime SET role = 'baseveo_platform';
 
 -- Membership is the only way to act as baseveo_platform: keep realtime as its single member,
--- and nobody a member of realtime, also on a volume upgraded or edited by hand.
+-- and nobody a member of realtime or of the user of edge functions, which is a member of nothing, also on a volume upgraded or edited by hand.
 SELECT format('REVOKE %I FROM %I CASCADE', membership.roleid::regrole::text, membership.member::regrole::text)
 FROM pg_auth_members AS membership
 WHERE (membership.roleid = 'baseveo_platform'::regrole AND membership.member <> 'baseveo_realtime'::regrole)
-   OR membership.roleid = 'baseveo_realtime'::regrole
+   OR membership.roleid IN ('baseveo_realtime'::regrole, 'baseveo_functions'::regrole)
+   OR membership.member = 'baseveo_functions'::regrole
    OR (membership.roleid = 'baseveo_api'::regrole AND membership.member = 'baseveo_realtime'::regrole)
 \gexec
 
@@ -140,6 +150,8 @@ SELECT format('ALTER DATABASE %I OWNER TO baseveo_api', :'database')
 -- auth creates its schema with CREATE SCHEMA IF NOT EXISTS, which needs CREATE on the database
 -- even when the schema exists.
 SELECT format('GRANT CREATE ON DATABASE %I TO baseveo_auth', :'database')
+\gexec
+SELECT format('GRANT CREATE ON DATABASE %I TO baseveo_functions', :'database')
 \gexec
 -- The services run CREATE SCHEMA IF NOT EXISTS for their schemas too.
 SELECT format('GRANT CREATE ON DATABASE %I TO baseveo_platform', :'database')
@@ -352,11 +364,12 @@ BEGIN
                                                          THEN address_names[1] END) AS table_schema
                     FROM pg_event_trigger_dropped_objects() LOOP
             IF item.object_type <> 'policy'
+               AND NOT (item.object_type = 'trigger' AND item.address_names[3] LIKE 'baseveo\_call\_%')
                AND (item.table_schema = ANY (internal)
                     OR (item.object_type = 'publication' AND item.object_name = 'baseveo_realtime')) THEN
                 RAISE EXCEPTION 'cannot drop internal object %', item.object_identity
                     USING ERRCODE = 'insufficient_privilege',
-                          HINT = 'Baseveo services own this object; projects may only add policies, grants and comments.';
+                          HINT = 'Baseveo services own this object; projects may only add policies, grants, comments and baseveo_call_ triggers.';
             END IF;
         END LOOP;
         RETURN;
@@ -365,6 +378,16 @@ BEGIN
                           THEN (pg_identify_object_as_address(classid, objid, objsubid)).object_names[1] END)
                           AS table_schema
                 FROM pg_event_trigger_ddl_commands() LOOP
+        -- A trigger that calls an edge function is the project's, under a name that no service uses.
+        -- A condition would run code of the project as the services.
+        IF EXISTS (SELECT FROM pg_trigger AS added
+                   JOIN pg_proc AS called ON called.oid = added.tgfoid
+                   WHERE item.classid = 'pg_trigger'::regclass AND added.oid = item.objid
+                     AND added.tgname LIKE 'baseveo\_call\_%' AND added.tgqual IS NULL
+                     AND called.proname = 'call_on_change' AND called.pronamespace = to_regnamespace('baseveo_functions')
+                     AND called.proowner = 'baseveo_functions'::regrole) THEN
+            CONTINUE;
+        END IF;
         -- A rename leaves no publication named baseveo_realtime behind.
         IF item.command_tag NOT IN ('CREATE POLICY', 'ALTER POLICY', 'GRANT', 'REVOKE', 'COMMENT')
            AND (item.table_schema = ANY (internal)
@@ -373,7 +396,7 @@ BEGIN
                          OR NOT EXISTS (SELECT FROM pg_publication WHERE pubname = 'baseveo_realtime')))) THEN
             RAISE EXCEPTION 'cannot change internal object %', item.object_identity
                 USING ERRCODE = 'insufficient_privilege',
-                      HINT = 'Baseveo services own this object; projects may only add policies, grants and comments.';
+                      HINT = 'Baseveo services own this object; projects may only add policies, grants, comments and baseveo_call_ triggers.';
         END IF;
     END LOOP;
 END

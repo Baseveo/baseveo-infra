@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -225,12 +226,7 @@ func specification(folder, code string, settings functions.Settings, addresses [
 		// The proxy says who calls and how deep: a function that skipped it would only lose access.
 		"NO_PROXY": "localhost,127.0.0.1",
 	}
-	readable := make([]string, 0, len(environment))
-	for name, value := range environment {
-		variables[name] = value
-		readable = append(readable, name)
-	}
-	slices.Sort(readable)
+	maps.Copy(variables, environment)
 	list := make([]string, 0, len(variables))
 	for name, value := range variables {
 		list = append(list, name+"="+value)
@@ -242,7 +238,7 @@ func specification(folder, code string, settings functions.Settings, addresses [
 		// Garbage collection starts before the host's limit ends the process.
 		"--v8-flags=--max-old-space-size="+strconv.Itoa(settings.MemoryMiB*5/8),
 	)
-	arguments = append(arguments, permissions(readable)...)
+	arguments = append(arguments, permissions()...)
 	arguments = append(arguments, "/platform/"+settings.Context+".js")
 
 	bind := func(destination, source, mode string) map[string]any {

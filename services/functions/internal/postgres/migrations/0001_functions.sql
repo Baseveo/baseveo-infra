@@ -119,6 +119,10 @@ BEGIN
     IF TG_NARGS <> 1 THEN
         RAISE EXCEPTION 'call_on_change needs the name of a function';
     END IF;
+    -- What a BEFORE trigger returns decides whether the row is written.
+    IF TG_WHEN <> 'AFTER' THEN
+        RAISE EXCEPTION 'call_on_change is for AFTER triggers';
+    END IF;
     -- A write of the project must not fail because a function was deleted.
     IF NOT EXISTS (SELECT FROM baseveo_functions.functions WHERE name = TG_ARGV[0]) THEN
         RAISE WARNING 'trigger % calls the function "%", which does not exist', TG_NAME, TG_ARGV[0];

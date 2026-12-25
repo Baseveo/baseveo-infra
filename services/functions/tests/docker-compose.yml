@@ -26,6 +26,8 @@ x-functions: &functions
   mem_limit: 3g
   pids_limit: 4096
   stop_grace_period: 160s
+  # As compose/ runs it: in the container, whose cgroup the service has given away.
+  healthcheck: { test: ["CMD", "/functions", "healthcheck"], interval: 1s, timeout: 5s, retries: 60 }
   networks: [internal, outside]
   extra_hosts:
     # A public name that leads to a private address.

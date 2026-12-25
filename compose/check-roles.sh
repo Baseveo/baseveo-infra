@@ -87,6 +87,17 @@ CREATE PUBLICATION baseveo_realtime;
 SQL
 }
 
+# What the first migration of the service of edge functions leaves for the project. Its user cannot
+# log in here: no password turns functions on.
+create_functions_objects() {
+  allowed baseveo <<'SQL'
+SET ROLE baseveo_functions;
+CREATE SCHEMA IF NOT EXISTS baseveo_functions;
+CREATE OR REPLACE FUNCTION baseveo_functions.call_on_change() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+GRANT USAGE ON SCHEMA baseveo_functions TO baseveo_api;
+SQL
+}
+
 # storage and realtime hand their policy tables and the publication to the database owner.
 hand_policy_tables_to_owner() {
   allowed baseveo_platform <<'SQL'
@@ -126,6 +137,8 @@ SELECT
     NOT pg_has_role('baseveo_api', 'baseveo_platform', 'MEMBER'),
     NOT pg_has_role('baseveo_auth', 'baseveo_platform', 'MEMBER'),
     NOT pg_has_role('baseveo_authenticator', 'baseveo_platform', 'MEMBER'),
+    (SELECT NOT rolcanlogin AND NOT rolsuper AND NOT rolcreaterole AND NOT rolbypassrls FROM pg_roles WHERE rolname = 'baseveo_functions'),
+    NOT EXISTS (SELECT FROM pg_auth_members WHERE 'baseveo_functions'::regrole IN (roleid, member)),
     pg_has_role('baseveo_realtime', 'baseveo_platform', 'USAGE'),
     (SELECT array_agg(member::regrole::text ORDER BY member::regrole::text) FROM pg_auth_members
      WHERE roleid = 'baseveo_platform'::regrole) = ARRAY['baseveo_realtime'],
@@ -136,7 +149,7 @@ SELECT
 FROM pg_roles AS platform WHERE platform.rolname = 'baseveo_platform'
 SQL
   )
-  [[ $result == "t|t|t|t|t|t|t|t|t" ]] || fail "unexpected roles: $result"
+  [[ $result == "t|t|t|t|t|t|t|t|t|t|t" ]] || fail "unexpected roles: $result"
 }
 
 # The guard and the ownership: nothing that baseveo_api runs (db push, Studio, an older CLI)
@@ -173,6 +186,14 @@ CREATE TABLE public.from_old_cli (id int);
 COMMIT;
 SQL
   [[ $(sql baseveo <<< "SELECT to_regclass('public.from_old_cli') IS NULL") == t ]] || fail "an older CLI applied a migration"
+  refused baseveo_api 'internal object' <<< "CREATE TRIGGER other AFTER INSERT ON storage.objects FOR EACH ROW EXECUTE FUNCTION baseveo_functions.call_on_change('hello')"
+  refused baseveo_api 'internal object' <<< "CREATE TRIGGER baseveo_call_hello AFTER INSERT ON storage.objects FOR EACH ROW WHEN (NEW.name <> '') EXECUTE FUNCTION baseveo_functions.call_on_change('hello')"
+  refused baseveo_api 'internal object' <<< 'CREATE TRIGGER baseveo_call_hello BEFORE INSERT ON storage.objects FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()'
+  refused baseveo_api 'internal object' <<'SQL'
+CREATE FUNCTION public.call_on_change() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+CREATE TRIGGER baseveo_call_hello AFTER INSERT ON storage.objects FOR EACH ROW EXECUTE FUNCTION public.call_on_change();
+SQL
+  sql baseveo_api <<< 'DROP FUNCTION IF EXISTS public.call_on_change()'
   after=$(internal_state)
   [[ $before == "$after" ]] || fail "internal objects changed: $(diff <(echo "$before") <(echo "$after"))"
 
@@ -186,6 +207,8 @@ CREATE POLICY topics ON realtime.messages FOR SELECT TO authenticated USING (top
 GRANT SELECT ON storage.objects TO anon;
 REVOKE SELECT ON storage.objects FROM anon;
 COMMENT ON TABLE storage.objects IS 'files';
+CREATE TRIGGER baseveo_call_hello AFTER INSERT ON storage.objects FOR EACH ROW EXECUTE FUNCTION baseveo_functions.call_on_change('hello');
+DROP TRIGGER baseveo_call_hello ON storage.objects;
 ALTER PUBLICATION baseveo_realtime ADD TABLE public.notes;
 ALTER PUBLICATION baseveo_realtime DROP TABLE public.notes;
 DROP POLICY own_files ON storage.objects;
@@ -224,6 +247,8 @@ SQL
     [[ $(sql "$role" <<< "SELECT lower('X'::character varying)") == x ]] ||
       fail "$role runs a function of baseveo_api"
   done
+  [[ $(sql baseveo <<< "SELECT rolconfig FROM pg_roles WHERE rolname = 'baseveo_functions'") == '{"search_path=pg_catalog, pg_temp"}' ]] ||
+    fail "baseveo_functions takes the search_path of the database"
   [[ $(sql baseveo_authenticator <<< 'SHOW search_path') == 'public, pg_catalog' ]] ||
     fail "request sessions lost the project's search_path"
   allowed baseveo_api <<'SQL'
@@ -237,6 +262,7 @@ compose up --build --wait --quiet-pull postgres >/dev/null
 check_roles
 create_service_objects baseveo_platform
 hand_policy_tables_to_owner
+create_functions_objects
 check_guard
 check_search_path
 run_users_script
@@ -283,6 +309,7 @@ expected="baseveo=baseveo_platform baseveo.user_id()=baseveo_platform baseveo_re
 [[ $owners == "$expected" ]] || fail "unexpected owners after upgrade: $owners"
 after=$(sql baseveo <<< "SELECT relacl FROM pg_class WHERE oid = 'storage.objects'::regclass")
 [[ $before == "$after" ]] || fail "privileges changed on upgrade: $before / $after"
+create_functions_objects
 check_guard
 check_search_path
 run_users_script

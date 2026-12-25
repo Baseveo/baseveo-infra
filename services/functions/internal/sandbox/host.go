@@ -49,7 +49,8 @@ func DelegateCgroup() error {
 			return fmt.Errorf("enable the controllers of %s: %w", folder, err)
 		}
 	}
-	for _, path := range []string{cgroupRoot + "/cgroup.procs", service + "/cgroup.procs", sandboxes, sandboxes + "/cgroup.procs", sandboxes + "/cgroup.subtree_control"} {
+	// The folder comes last: root holds no right to enter the folder of another user here.
+	for _, path := range []string{cgroupRoot + "/cgroup.procs", sandboxes + "/cgroup.procs", sandboxes + "/cgroup.subtree_control", sandboxes} {
 		if err := os.Chown(path, userID, userID); err != nil {
 			return err
 		}

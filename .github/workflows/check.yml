@@ -30,6 +30,7 @@ jobs:
           }
           verify_logging
           verify_logging -f compose/docker-compose.production.yml
+          verify_logging -f compose/docker-compose.functions.yml
 
   compose:
     runs-on: ubuntu-latest
@@ -66,6 +67,8 @@ jobs:
         run: bash compose/check-mfa-keys.sh
       - name: Check that only the gateway gets the application keys
         run: bash compose/check-ssr-keys.sh
+      - name: Check that edge functions are off by default, and what their service gets
+        run: bash compose/check-functions-config.sh
       # Checks the file and its variables with the example values; the service repos are not
       # cloned, so nothing is built.
       - run: docker compose --file compose/docker-compose.yml --env-file compose/.env.example --env-file compose/ci.env config --quiet --no-path-resolution

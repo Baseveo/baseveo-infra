@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
@@ -60,6 +61,10 @@ func main() {
 		err = reencrypt()
 	default:
 		err = fmt.Errorf("unknown command %q, use serve, healthcheck or reencrypt", command)
+	}
+	if _, ended := errors.AsType[*exec.ExitError](err); ended && command == "inside" {
+		// Deno has already said why, and the author of the function reads it.
+		os.Exit(1)
 	}
 	if err != nil {
 		slog.Error("functions stopped", "command", command, "error", err) //nolint:gosec // G706: the operator wrote the command.

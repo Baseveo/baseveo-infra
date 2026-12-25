@@ -17,7 +17,14 @@ export async function load() {
     const finished = new Promise(() => {});
     return { finished, shutdown: async () => {}, ref() {}, unref() {}, addr: {} };
   };
-  const { default: exported } = await import("/function/main.js");
+  let exported;
+  try {
+    exported = (await import("/function/main.js")).default;
+  } catch (error) {
+    // Without a line of the function in its stack, the message says all: a syntax error, an import.
+    console.error(error?.stack?.includes("/function/") && !(error instanceof TypeError) ? error : error?.message ?? error);
+    Deno.exit(1);
+  }
   const handler = typeof exported === "function" ? exported : exported?.fetch?.bind(exported) ?? served;
   if (typeof handler !== "function") throw new TypeError("index.ts must export a function by default");
   return handler;

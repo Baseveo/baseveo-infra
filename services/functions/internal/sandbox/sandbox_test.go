@@ -78,6 +78,7 @@ func TestASandboxHasNoNetworkNoRightAndReadsOnlyItsOwn(t *testing.T) {
 		Process struct {
 			Args            []string
 			Env             []string
+			Cwd             string
 			Capabilities    map[string]any
 			NoNewPrivileges bool
 		}
@@ -93,6 +94,7 @@ func TestASandboxHasNoNetworkNoRightAndReadsOnlyItsOwn(t *testing.T) {
 	assert.Empty(t, parsed.Process.Capabilities)
 	assert.Contains(t, parsed.Process.Env, "KEY=value")
 	assert.Contains(t, parsed.Process.Args, "--allow-env")
+	assert.Equal(t, "/function", parsed.Process.Cwd, "a function reads ./assets/")
 	for _, argument := range parsed.Process.Args {
 		assert.NotContains(t, argument, "value", "a command line can be read by others")
 		assert.False(t, strings.HasPrefix(argument, "--allow-run") || strings.HasPrefix(argument, "--allow-ffi") || argument == "--allow-all")

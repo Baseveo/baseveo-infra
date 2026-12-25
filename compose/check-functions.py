@@ -1,5 +1,5 @@
 """Run the stack with edge functions and the real services: every way to call a function, the rights
-it gets, an outage, a backup of its secrets, and functions turned off again.
+it gets, an outage, a new encryption key, a restore, and functions turned off again.
 
     python3 compose/check-functions.py
 
@@ -89,9 +89,9 @@ def configure():
     environment_file.chmod(0o600)
 
 
-def up(**options):
+def up(wait=True, **options):
     global port
-    compose("up", "--detach", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "180", **options)
+    compose("up", "--detach", "--no-build", "--remove-orphans", *(("--wait", "--wait-timeout", "180") if wait else ()), **options)
     port = int(compose("port", "gateway", "8000", **options).split(":")[-1])
 
 
@@ -125,6 +125,13 @@ def admin(path, body=None, **options):
 
 def deploy(name, code, **settings):
     admin(f"functions/{name}", {"settings": settings, "bundle": code, "sources": {"index.js": code}}, method="PUT")
+
+
+def answers():
+    try:
+        return all(request(f"/{name}/v1/readyz", status=None)[0] == 200 for name in ("auth", "rest"))
+    except OSError:
+        return False
 
 
 def wait_for(condition, message, seconds=60):
@@ -212,6 +219,41 @@ def check_background():
     step("an asynchronous call, a new row and a new file each call the function")
 
 
+def script(name, *arguments):
+    """Runs backup.sh or restore.sh as an operator does, with the files of the stack in the environment."""
+    files = ":".join(map(str, (here / "docker-compose.yml", here / "docker-compose.functions.yml", ports_file)))
+    result = subprocess.run([str(here / name), *map(str, arguments)], text=True, capture_output=True, timeout=300,
+                            env={**clean, "COMPOSE_PROJECT_NAME": project, "COMPOSE_FILE": files, "COMPOSE_ENV_FILES": str(environment_file)})
+    expect(result.returncode == 0, f"{name}: {result.stdout}{result.stderr}")
+
+
+def check_restore():
+    """A new server gets the backup, first with another key: the secrets stay closed, and nothing is lost."""
+    archive = Path(folder.name) / "archive"
+    script("backup.sh", archive)
+    compose("down", "--volumes")
+    script("restore.sh", archive)
+    key = settings["FUNCTIONS_ENCRYPTION_KEYS"]
+    settings["FUNCTIONS_ENCRYPTION_KEYS"] = "other:" + base64.b64encode(secrets.token_bytes(32)).decode()
+    configure()
+    # Without its key the service says that it is not ready, for as long as it runs. The rest works.
+    up(wait=False)
+    wait_for(answers, "the stack after the restore")
+    bearer = {"Authorization": "Bearer " + request("/auth/v1/token?grant_type=password", credentials)["access_token"]}
+    wait_for(lambda: request("/functions/v1/hook", b"", key=None, status=None)[0] == 200, "a function without secrets")
+    status, answer, _ = request("/functions/v1/readyz", status=None)
+    expect(status == 503, f"ready without its key: {answer}")
+    status, answer, _ = request("/functions/v1/caller", b"", bearer, status=None)
+    expect(status == 503 and answer["error"] == "functions_unavailable", f"without its key: {status} {answer}")
+
+    settings["FUNCTIONS_ENCRYPTION_KEYS"] = key
+    configure()
+    up()
+    answer = request("/functions/v1/caller", b"", bearer)
+    expect(answer["secret"] == "kept" and answer["notes"], f"after the restore: {answer}")
+    step("restored from a backup: closed with another key, complete with its own")
+
+
 def check_operations():
     # The service answers for itself while the database is away, and its functions are back with it.
     compose("stop", "postgres")
@@ -235,6 +277,7 @@ def check_operations():
     bearer = {"Authorization": "Bearer " + request("/auth/v1/token?grant_type=password", credentials)["access_token"]}
     expect(request("/functions/v1/caller", b"", bearer)["secret"] == "kept", "the secret is lost")
     step("the encryption key was replaced")
+    check_restore()
 
     logs = compose("logs", "functions", "gateway")
     for name in ("SERVICE_ROLE_KEY", "FUNCTIONS_SERVICE_SECRET", "FUNCTIONS_DB_PASSWORD"):

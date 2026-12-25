@@ -216,7 +216,7 @@ A stack set up before this version has none of these names in `compose/.env`: co
 - **A host that cannot isolate a function runs none**: the service stops and `docker compose logs functions` says what is missing.
 - **On a server**, add `:compose/docker-compose.functions.yml` at the end of `COMPOSE_FILE`, and keep it there for every command, `compose/backup.sh` and `compose/restore.sh` included. With released images, run `docker compose pull functions` before `up --no-build`.
 - **Memory**: all functions together get `FUNCTIONS_MEMORY` (3 GiB), for `FUNCTIONS_PROCESSES` (8) at once. On a small server, 2 processes and 1 GiB are enough to begin.
-- **Backups** hold the functions, their versions and their encrypted secrets, since they are in PostgreSQL. `FUNCTIONS_ENCRYPTION_KEYS` is not in them: keep it with `compose/.env`.
+- **Backups** hold the functions, their versions and their encrypted secrets, since they are in PostgreSQL. `FUNCTIONS_ENCRYPTION_KEYS` is not in them: keep it with `compose/.env`. After a restore without the right key, `functions` stays unhealthy and the functions that have secrets answer 503. The other ones run.
 - **To replace the encryption key**, put the new one first, `k2:<new>,k1:<old>`, and start the stack again. Then run `docker compose exec functions /functions reencrypt`, remove `k1` and start again.
 - **To turn functions off**, start the stack without the overlay and with `--remove-orphans`. `/functions/v1` then answers 404 `service_disabled`. The functions are kept. Triggers of the project keep adding calls, which run when functions are back: drop these triggers if they are off for long.
 - **Stopping** takes up to 150 seconds, the longest call a client can wait for.

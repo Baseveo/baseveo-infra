@@ -19,6 +19,8 @@ services:
     environment:
       # Turns /functions/v1 on.
       FUNCTIONS_SERVICE_SECRET: ${FUNCTIONS_SERVICE_SECRET:?set FUNCTIONS_SERVICE_SECRET in compose/.env}
+      # Keys that only deploy functions, for a CI. Empty: only the service_role key deploys.
+      FUNCTIONS_DEPLOY_KEYS: ${FUNCTIONS_DEPLOY_KEYS:-}
       # Limits per minute; empty: the gateway's defaults.
       FUNCTIONS_RATE_LIMIT_PER_MINUTE: ${FUNCTIONS_RATE_LIMIT_PER_MINUTE:-}
       FUNCTIONS_AUTH_RATE_LIMIT_PER_MINUTE: ${FUNCTIONS_AUTH_RATE_LIMIT_PER_MINUTE:-}

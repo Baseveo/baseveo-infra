@@ -23,6 +23,7 @@ BASEVEO_VERSION=v1.0.0-beta.1 config -f docker-compose.production.yml -f docker-
     # The service and its database user, and nobody else, know what belongs to functions.
     and ([$services | to_entries[] | select(.value.environment // {} | .[] | tostring | contains("fixture-functions-password")) | .key] | unique) == ["database-users", "functions", "postgres"]
     and ([$services | to_entries[] | select(.value.environment // {} | has("FUNCTIONS_ENCRYPTION_KEYS")) | .key]) == ["functions"]
+    and ([$services | to_entries[] | select(.value.environment // {} | .[] | tostring | contains("fixture-deploy-key")) | .key]) == ["gateway"]
     and ([$functions.environment[] | tostring | select(test("service-role|signing|api-password|platform-password|auth-|rest-|storage-|realtime-|meta-"))] == [])
   ' >/dev/null || fail "the service of edge functions does not get what the contract says"
 

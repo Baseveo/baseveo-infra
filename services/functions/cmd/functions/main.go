@@ -59,8 +59,14 @@ func main() {
 		err = readiness.Probe(context.Background(), config.Port(os.LookupEnv))
 	case "reencrypt":
 		err = reencrypt()
+	case "check-settings":
+		// The author of the functions reads this, not an operator.
+		if err := checkSettings(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	default:
-		err = fmt.Errorf("unknown command %q, use serve, healthcheck or reencrypt", command)
+		err = fmt.Errorf("unknown command %q, use serve, healthcheck, reencrypt or check-settings", command)
 	}
 	if _, ended := errors.AsType[*exec.ExitError](err); ended && command == "inside" {
 		// Deno has already said why, and the author of the function reads it.
@@ -70,6 +76,23 @@ func main() {
 		slog.Error("functions stopped", "command", command, "error", err) //nolint:gosec // G706: the operator wrote the command.
 		os.Exit(1)
 	}
+}
+
+// checkSettings reads function.json files as a deployment would, with the default maximums, and
+// reports every wrong one.
+func checkSettings(files []string) error {
+	var problems []error
+	for _, file := range files {
+		content, err := os.ReadFile(file) //nolint:gosec // The author names the files.
+		if err != nil {
+			problems = append(problems, err)
+			continue
+		}
+		if err := functions.CheckSettings(content, config.DefaultMaximums); err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", file, err))
+		}
+	}
+	return errors.Join(problems...)
 }
 
 // reencrypt encrypts every secret with the first key of FUNCTIONS_ENCRYPTION_KEYS. It can be

@@ -97,11 +97,11 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		}
 		return value
 	}
-	settings.Processes = number("FUNCTIONS_PROCESSES", 8, 1, 1000)
+	settings.Processes = number("FUNCTIONS_PROCESSES", DefaultMaximums.Processes, 1, 1000)
 	settings.Maximums = functions.Maximums{
-		Timeout:   duration("FUNCTIONS_MAX_TIMEOUT", 15*time.Minute, time.Second, time.Hour),
-		CPU:       duration("FUNCTIONS_MAX_CPU", 30*time.Second, 50*time.Millisecond, time.Hour),
-		MemoryMiB: number("FUNCTIONS_MAX_MEMORY_MIB", 512, 128, 16384),
+		Timeout:   duration("FUNCTIONS_MAX_TIMEOUT", DefaultMaximums.Timeout, time.Second, time.Hour),
+		CPU:       duration("FUNCTIONS_MAX_CPU", DefaultMaximums.CPU, 50*time.Millisecond, time.Hour),
+		MemoryMiB: number("FUNCTIONS_MAX_MEMORY_MIB", DefaultMaximums.MemoryMiB, 128, 16384),
 		Processes: settings.Processes,
 	}
 	settings.Retention = duration("FUNCTIONS_RETENTION", 7*24*time.Hour, time.Hour, 365*24*time.Hour)
@@ -110,6 +110,9 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	return settings, nil
 }
+
+// DefaultMaximums are those of a server whose operator changed none.
+var DefaultMaximums = functions.Maximums{Timeout: 15 * time.Minute, CPU: 30 * time.Second, MemoryMiB: 512, Processes: 8}
 
 func valueOr(lookup func(string) (string, bool), name, fallback string) string {
 	if value, found := lookup(name); found && value != "" {

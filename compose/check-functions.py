@@ -27,6 +27,7 @@ ports_file = Path(folder.name) / "ports.yml"
 ports_file.write_text('services:\n  gateway:\n    ports: !override ["127.0.0.1::8000"]\n')
 clean = {name: value for name, value in os.environ.items() if not name.startswith("COMPOSE_")}
 application = secrets.token_hex(32)
+deploy_key = secrets.token_hex(32)
 settings = {name: secrets.token_hex(32) for name in (
     "POSTGRES_PASSWORD", "AUTH_DB_PASSWORD", "ANON_KEY", "SERVICE_ROLE_KEY", "AUTH_SERVICE_SECRET", "API_DB_PASSWORD",
     "AUTHENTICATOR_DB_PASSWORD", "PLATFORM_DB_PASSWORD", "REST_SERVICE_SECRET", "REALTIME_DB_PASSWORD",
@@ -35,6 +36,7 @@ settings |= {
     "COMPOSE_PROFILES": "backend", "JWT_SIGNING_KEY": "pending", "JWT_PUBLIC_KEYS": "pending",
     "SSR_APPLICATION_KEYS": f"web:{application}", "CORS_ALLOWED_ORIGINS": "https://app.example.org",
     "FUNCTIONS_ENCRYPTION_KEYS": "k1:" + base64.b64encode(secrets.token_bytes(32)).decode(),
+    "FUNCTIONS_DEPLOY_KEYS": f"ci:{deploy_key}",
     "FUNCTIONS_APPARMOR_PROFILE": os.environ.get("FUNCTIONS_APPARMOR_PROFILE", ""),
 }
 credentials = {"email": "functions@example.org", "password": secrets.token_hex(20)}
@@ -201,6 +203,27 @@ def check_callers():
     step("functions that call each other without end are stopped")
 
 
+def check_deploy_key():
+    """The key of a CI deploys and goes back. It opens nothing else, here or in another service."""
+    bearer = {"apikey": deploy_key}
+    code = "export default () => new Response('from git')"
+    for version, access in ((1, "key"), (2, "public")):
+        answer = request("/functions/v1/admin/functions/shipped", {"settings": {"access": access}, "bundle": code, "sources": {"index.js": code}},
+                         bearer, key=None, method="PUT")
+        expect(answer["active_version"] == version, f"deployed: {answer}")
+    expect(request("/functions/v1/shipped", b"", key=None) == b"from git", "the deployed function")
+    request("/functions/v1/admin/functions/shipped/activate", {"version": 1}, bearer, key=None)
+    for method, path in (("GET", "functions/caller/secrets"), ("GET", "functions/caller/versions/1/source"), ("GET", "executions"),
+                         ("GET", "metrics"), ("DELETE", "functions/shipped"), ("POST", "functions/shipped/disable")):
+        status, answer, _ = request(f"/functions/v1/admin/{path}", None, bearer, key=None, method=method, status=None)
+        expect(status == 403, f"a deploy key on {method} {path}: {status} {answer}")
+    for path in ("/functions/v1/caller", "/rest/v1/notes", "/auth/v1/admin/users", "/storage/v1/bucket"):
+        status, answer, _ = request(path, None, bearer, key=None, status=None)
+        expect(status == 401, f"a deploy key on {path}: {status} {answer}")
+    expect('by="deploy key ci"' in compose("logs", "functions"), "the log does not say who deployed")
+    step("a deploy key deploys and goes back, and opens nothing else")
+
+
 def check_background():
     deploy("record", RECORD, access="key")
     expect(request("/functions/v1/record", b"from a client", {"Prefer": "respond-async"}, status=202)["status"] == "queued", "not queued")
@@ -282,6 +305,7 @@ def check_operations():
     logs = compose("logs", "functions", "gateway")
     for name in ("SERVICE_ROLE_KEY", "FUNCTIONS_SERVICE_SECRET", "FUNCTIONS_DB_PASSWORD"):
         expect(settings[name] not in logs, f"a log holds {name}")
+    expect(deploy_key not in logs, "a log holds the deploy key")
     expect("from a client" not in logs, "the output of a function is in the logs of the service")
 
     # Without the overlay, nothing of it is left running, and the triggers of the project do not fail.
@@ -305,6 +329,7 @@ try:
     up()
     step("the stack is ready")
     check_callers()
+    check_deploy_key()
     check_background()
     check_operations()
     print("Edge functions work with the real services as documented", flush=True)

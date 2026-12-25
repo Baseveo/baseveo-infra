@@ -2,7 +2,11 @@
 package functions
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"regexp"
 	"slices"
@@ -149,6 +153,21 @@ func (settings Settings) Complete(maximums Maximums) (Settings, error) {
 		}
 	}
 	return settings, nil
+}
+
+// CheckSettings refuses a function.json that a deployment would refuse.
+func CheckSettings(content []byte, maximums Maximums) error {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	var settings Settings
+	if err := decoder.Decode(&settings); err != nil {
+		return fmt.Errorf("not the settings of a function: %w", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("one JSON object is expected, and nothing after it")
+	}
+	_, err := settings.Complete(maximums)
+	return err
 }
 
 func (schedule *Schedule) complete() error {

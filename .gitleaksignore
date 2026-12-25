@@ -1,3 +1,0 @@
-# Findings of gitleaks that are not secrets, by fingerprint (commit:file:rule:line).
-# The example value of Sec-WebSocket-Key in RFC 6455, in the tests of edge functions.
-ba0b002a14a925cf427ddf2c3ba8028eb5a1498b:services/functions/tests/check.py:generic-api-key:178

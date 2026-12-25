@@ -16,6 +16,7 @@ baseveo/
   baseveo-storage/
   baseveo-meta/
   baseveo-studio/
+  baseveo-functions/ # only for edge functions
   baseveo-go/        # only to update the services' dependencies
 ```
 
@@ -205,7 +206,7 @@ Give the key to that application's server only, as `BASEVEO_APPLICATION_KEY`. It
 sed -i "s|^FUNCTIONS_DB_PASSWORD=$|FUNCTIONS_DB_PASSWORD=$(openssl rand -hex 24)|; \
   s|^FUNCTIONS_SERVICE_SECRET=$|FUNCTIONS_SERVICE_SECRET=$(openssl rand -base64 48)|; \
   s|^FUNCTIONS_ENCRYPTION_KEYS=$|FUNCTIONS_ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)|" compose/.env
-sudo install -m 0644 services/functions/docker/apparmor.profile /etc/apparmor.d/baseveo-functions
+sudo install -m 0644 compose/functions/apparmor.profile /etc/apparmor.d/baseveo-functions
 sudo apparmor_parser --replace /etc/apparmor.d/baseveo-functions
 docker compose -f compose/docker-compose.yml -f compose/docker-compose.functions.yml up --build -d --wait
 ```

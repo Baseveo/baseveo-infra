@@ -2,7 +2,7 @@
 #   docker compose -f compose/docker-compose.yml -f compose/docker-compose.functions.yml up --build -d
 # Each function runs in a gVisor sandbox. The host needs Linux with cgroups v2, Docker 28.4 or later
 # and, on Ubuntu and Debian, an AppArmor profile, loaded once and again after each upgrade:
-#   sudo install -m 0644 services/functions/docker/apparmor.profile /etc/apparmor.d/baseveo-functions
+#   sudo install -m 0644 compose/functions/apparmor.profile /etc/apparmor.d/baseveo-functions
 #   sudo apparmor_parser --replace /etc/apparmor.d/baseveo-functions
 # The service checks all this when it starts. It runs no function on a host that cannot isolate one,
 # and says why. README, "Edge functions".
@@ -38,9 +38,9 @@ services:
       options:
         max-size: "20m"
         max-file: "5"
-    # The image of a release, or this checkout: docker compose build functions.
+    # The image of a release, or the sibling checkout: docker compose build functions.
     image: ghcr.io/baseveo/baseveo-functions:${BASEVEO_VERSION:-local}
-    build: ../services/functions
+    build: ../../baseveo-functions
     # Longer than the longest call a client waits for, 150 seconds: calls under way end first.
     stop_grace_period: 160s
     healthcheck:
@@ -73,7 +73,7 @@ services:
     cap_add: [CHOWN, SETGID, SETUID]
     security_opt:
       - no-new-privileges
-      - seccomp=../services/functions/docker/seccomp.json
+      - seccomp=./functions/seccomp.json
       - writable-cgroups=true
       - apparmor=${FUNCTIONS_APPARMOR_PROFILE:-baseveo-functions}
     cgroup: private

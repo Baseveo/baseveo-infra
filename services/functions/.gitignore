@@ -1,8 +1,0 @@
-/bin/
-/dist/
-*.test
-*.out
-.env
-.env.*
-!.env.example
-.DS_Store

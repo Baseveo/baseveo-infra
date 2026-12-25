@@ -261,6 +261,38 @@ func TestOnlyTheServiceRoleAdministers(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 }
 
+func TestADeployKeyOnlyDeploysAndGoesBack(t *testing.T) {
+	stack := setUp(t)
+	stack.deploy("hello", `{}`, "one")
+	ci := headers{"X-Baseveo-Role": "functions_deploy", "X-Baseveo-Key-Role": "functions_deploy", "X-Baseveo-Deploy-Key": "ci"}
+	for _, test := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"GET", "/admin/functions", "", 200},
+		{"PUT", "/admin/functions/hello", `{"bundle":"two"}`, 200},
+		{"GET", "/admin/functions/hello", "", 200},
+		{"GET", "/admin/functions/hello/versions", "", 200},
+		{"POST", "/admin/functions/hello/activate", `{"version":1}`, 200},
+		{"GET", "/admin/functions/hello/versions/1/source", "", 403},
+		{"GET", "/admin/functions/hello/secrets", "", 403},
+		{"PATCH", "/admin/functions/hello/secrets", `{"secrets":{"A":"b"}}`, 403},
+		{"POST", "/admin/functions/hello/disable", "", 403},
+		{"POST", "/admin/functions/hello/enable", "", 403},
+		{"DELETE", "/admin/functions/hello", "", 403},
+		{"GET", "/admin/executions", "", 403},
+		{"GET", "/admin/executions/1", "", 403},
+		{"GET", "/admin/metrics", "", 403},
+		{"GET", "/admin/unknown", "", 403},
+	} {
+		status, _, _ := stack.send(ci, test.method, test.path, test.body)
+		assert.Equal(t, test.status, status, "%s %s", test.method, test.path)
+	}
+	// It calls no function: the gateway refuses it there, and so does the access rule.
+	status, _, _ := stack.send(ci, "GET", "/hello", "")
+	assert.Equal(t, http.StatusUnauthorized, status)
+}
+
 func TestVersionsMoveForthAndBack(t *testing.T) {
 	stack := setUp(t)
 	stack.deploy("hello", `{"access":"public"}`, "one")

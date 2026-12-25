@@ -48,7 +48,7 @@ To replace the encryption key, put the new one first, restart, run `functions re
 
 ## Commands
 
-`serve` (the default), `healthcheck`, `reencrypt`, and `inside`, which is the first process of a sandbox.
+`serve` (the default), `healthcheck`, `reencrypt`, `check-settings` (reads `function.json` files as a deployment would, for `baseveo functions check`), and `inside`, which is the first process of a sandbox.
 
 ## Checks
 

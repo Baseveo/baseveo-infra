@@ -68,8 +68,18 @@ func (handler *Handler) deploy(writer http.ResponseWriter, request *http.Request
 	if err != nil {
 		return err
 	}
+	handler.logActivation(request, version)
 	writeJSON(writer, http.StatusOK, map[string]any{"name": request.PathValue("name"), "active_version": version})
 	return nil
+}
+
+// logActivation says which key made a version active, to find out later who did.
+func (handler *Handler) logActivation(request *http.Request, version int) {
+	by := request.Header.Get(keyHeader)
+	if name := request.Header.Get(deployKeyHeader); name != "" {
+		by = "deploy key " + name
+	}
+	handler.logger.InfoContext(request.Context(), "function deployed", "function", request.PathValue("name"), "version", version, "by", by)
 }
 
 func (handler *Handler) activate(writer http.ResponseWriter, request *http.Request) error {
@@ -86,6 +96,7 @@ func (handler *Handler) activate(writer http.ResponseWriter, request *http.Reque
 	if err := handler.service.Activate(request.Context(), request.PathValue("name"), body.Version, expected); err != nil {
 		return err
 	}
+	handler.logActivation(request, body.Version)
 	writeJSON(writer, http.StatusOK, map[string]any{"name": request.PathValue("name"), "active_version": body.Version})
 	return nil
 }

@@ -21,9 +21,13 @@ const (
 	// header is taken for one without key.
 	keyHeader   = "X-Baseveo-Key-Role"
 	depthHeader = "X-Baseveo-Function-Depth"
+	// deployKeyHeader is the name of the deploy key.
+	deployKeyHeader = "X-Baseveo-Deploy-Key"
 
 	roleService = "service_role"
-	roleAnon    = "anon"
+	// roleDeploy is the role of a deploy key, which a CI holds instead of the service_role key.
+	roleDeploy = "functions_deploy"
+	roleAnon   = "anon"
 )
 
 // Handler serves the routes under /functions/v1, without this prefix.
@@ -63,18 +67,34 @@ func (handler *Handler) Routes() http.Handler {
 	}
 
 	routes := http.NewServeMux()
-	routes.Handle("/admin/", onlyServiceRole(httperror.WithJSONErrors(admin)))
+	routes.Handle("/admin/", onlyAdministrators(admin, httperror.WithJSONErrors(admin)))
 	routes.Handle("GET /executions/{id}", handler.answering(handler.ownExecution))
 	routes.HandleFunc("/{name}", handler.call)
 	routes.HandleFunc("/{name}/{path...}", handler.call)
 	return httperror.WithJSONErrors(routes)
 }
 
-func onlyServiceRole(next http.Handler) http.Handler {
+// deployRoutes are what a deploy key opens: it deploys and goes back, and learns what it needs for
+// that. It reads no source, secret, record or metric, and stops or deletes nothing.
+var deployRoutes = map[string]bool{
+	"GET /admin/functions":                  true,
+	"GET /admin/functions/{name}":           true,
+	"PUT /admin/functions/{name}":           true,
+	"GET /admin/functions/{name}/versions":  true,
+	"POST /admin/functions/{name}/activate": true,
+}
+
+func onlyAdministrators(routes *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Header.Get(roleHeader) != roleService || request.Header.Get(keyHeader) != roleService {
+		role := request.Header.Get(keyHeader)
+		allowed := role == roleService
+		if role == roleDeploy {
+			_, pattern := routes.Handler(request)
+			allowed = deployRoutes[pattern]
+		}
+		if !allowed || request.Header.Get(roleHeader) != role {
 			httperror.Write(writer, http.StatusForbidden, httperror.Response{
-				Error: "forbidden", Reason: "role_not_allowed", Message: "the administration of functions needs the service_role key",
+				Error: "forbidden", Reason: "role_not_allowed", Message: "this needs the service_role key: a deploy key only lists, deploys and goes back",
 				Parameter: "apikey", Expected: []string{roleService},
 			})
 			return

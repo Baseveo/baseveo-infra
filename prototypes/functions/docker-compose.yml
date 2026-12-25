@@ -1,0 +1,52 @@
+# The prototype, with the rights that functions.md allows and no other.
+name: functions-prototype
+
+services:
+  functions:
+    build: .
+    image: functions-prototype
+    environment:
+      GATEWAY: gateway:7000
+      CPU_MS: 2000
+      CALL_MS: 6000
+      TOTAL_PROCESSES: 8
+    cap_drop: [ALL]
+    # To hand over its cgroup and become another user. All are gone before it serves.
+    cap_add: [CHOWN, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges
+      - seccomp=./seccomp.json
+      - writable-cgroups=true
+      - apparmor=${APPARMOR_PROFILE:-docker-default}
+    cgroup: private
+    read_only: true
+    tmpfs:
+      - /run/calls:size=16m,mode=0700,uid=65532,gid=65532
+      - /tmp:size=16m,mode=1777
+    mem_limit: 3g
+    pids_limit: 4096
+    ports: ["127.0.0.1:8006:8006"]
+    networks: [internal, outside]
+    extra_hosts:
+      # A public name that leads to a private address.
+      - rebind.test:10.0.0.5
+      - mixed.test:::ffff:10.0.0.5
+
+  # Stands for PostgreSQL and the internal services.
+  internal:
+    image: functions-prototype
+    entrypoint: ["/supervisor", "internal"]
+    user: "65532"
+    networks: { internal: { aliases: [internal.test] } }
+
+  # Stands for the gateway, the only internal address a function may reach.
+  gateway:
+    image: functions-prototype
+    entrypoint: ["/supervisor", "internal"]
+    user: "65532"
+    networks: [internal]
+
+networks:
+  internal:
+    internal: true
+  outside:

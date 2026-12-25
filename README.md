@@ -200,7 +200,7 @@ Give the key to that application's server only, as `BASEVEO_APPLICATION_KEY`. It
 
 ## Edge functions
 
-[Edge functions](https://github.com/baseveo/baseveo-docs/blob/main/functions.md) run the project's own TypeScript on the server, each in a gVisor sandbox. They are an overlay, on top of any profile:
+[Edge functions](https://github.com/baseveo/baseveo-functions/blob/main/functions.md) run the project's own TypeScript on the server, each in a gVisor sandbox. They are an overlay, on top of any profile:
 
 ```bash
 sed -i "s|^FUNCTIONS_DB_PASSWORD=$|FUNCTIONS_DB_PASSWORD=$(openssl rand -hex 24)|; \

@@ -1,6 +1,6 @@
 # baseveo-infra
 
-Baseveo deployment configuration. No application code here.
+Baseveo deployment configuration. No application code here, except `services/functions/` until its own repository exists.
 
 ## Commands
 
@@ -11,7 +11,7 @@ Baseveo deployment configuration. No application code here.
 - `bash compose/check-upgrade.sh <postgres image> <previous tag>`: upgrade of a previous release in place and restore of both backups, with the real services and CLIs of the sibling checkouts (local Docker only)
 - `python3 compose/check-profiles.py`: the four profiles with the real services of the sibling checkouts: start-up, outages, stop, change of profile, sessions of server-rendered applications (local Docker only, about 3 minutes once the images are built)
 - CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): `docker compose config` with `compose/.env.example`, alone and with `compose/docker-compose.production.yml`, then the stack's Postgres started alone, where each extension of the image is enabled and used, then `compose/check-roles.sh`; `compose/check-profiles.py` with the `main` branch of each service
-- `prototypes/functions/`: the disposable feasibility check of Edge Functions, with its own workflow (`functions-prototype.yml`) on amd64 and arm64; nothing else uses it
+- `services/functions/`: the service of edge functions, until its own repository exists; its commands in its `AGENTS.md`, its workflow in `functions.yml` (tests, then real sandboxes on amd64 and arm64)
 - DCO (`.github/workflows/dco.yml`, on every pull request): fails if a commit is not signed off by its own author; rules in `CONTRIBUTING.md` of `Baseveo/.github`
 - Security (`.github/workflows/security.yml`, on every push to `main`, every pull request and every Monday): gitleaks on the whole history and zizmor on the workflows, through the workflow shared in `Baseveo/.github` and pinned to one of its commits; false positives of gitleaks go in `.gitleaksignore`
 

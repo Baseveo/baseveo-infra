@@ -222,7 +222,7 @@ func (handler *Handler) ownExecution(writer http.ResponseWriter, request *http.R
 		return functions.ErrNotFound
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{
-		"id": execution.ID, "function": execution.Function, "status": execution.Status, "error": execution.Failure,
+		"id": execution.ID, "function": execution.Function, "version": execution.Version, "status": execution.Status, "error": execution.Failure,
 		"response_status": execution.ResponseStatus, "created_at": execution.CreatedAt, "finished_at": execution.FinishedAt,
 	})
 	return nil

@@ -15,6 +15,10 @@ services:
         max-size: "20m"
         max-file: "5"
     image: caddy:2
+    # A hash of the files in caddy/. A running Caddy does not see that an upgrade replaced them:
+    # Compose starts a new one because this value changed. check-caddy.sh gives the new value.
+    labels:
+      com.baseveo.caddy-files: 5e1b39224fe2
     environment:
       BASEVEO_DOMAIN: ${BASEVEO_DOMAIN:?set BASEVEO_DOMAIN in compose/.env}
       # Caddy reads caddy/studio/full.caddy in the full profile only.

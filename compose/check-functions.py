@@ -7,6 +7,10 @@ Run only against a local Docker engine that can isolate functions (README, "Edge
 the sibling baseveo-* checkouts. It builds the stack in a project with a random name, publishes only
 the gateway, on a random loopback port, and removes everything at the end. About a minute once the
 images are built.
+
+With a command, it runs that instead, with URL, ANON_KEY, SERVICE_ROLE_KEY and FUNCTIONS_CONTAINER in
+its environment, and without the gateway's limit per address: the load test of baseveo-functions
+sends every call from one.
 """
 import base64
 import http.client
@@ -15,6 +19,7 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -24,7 +29,9 @@ project = f"functions-{uuid.uuid4().hex[:12]}"
 folder = tempfile.TemporaryDirectory()
 environment_file = Path(folder.name) / ".env"
 ports_file = Path(folder.name) / "ports.yml"
-ports_file.write_text('services:\n  gateway:\n    ports: !override ["127.0.0.1::8000"]\n')
+command = sys.argv[1:]
+ports_file.write_text('services:\n  gateway:\n    ports: !override ["127.0.0.1::8000"]\n' +
+                      ('    environment: {RATE_LIMIT_PER_MINUTE: "10000000"}\n' if command else ""))
 clean = {name: value for name, value in os.environ.items() if not name.startswith("COMPOSE_")}
 application = secrets.token_hex(32)
 deploy_key = secrets.token_hex(32)
@@ -73,10 +80,10 @@ def expect(condition, message):
 
 def run(*arguments, functions=True, check=True):
     files = ["docker-compose.yml"] + (["docker-compose.functions.yml"] if functions else [])
-    command = ["docker", "compose", "--project-name", project, "--env-file", str(environment_file)]
+    docker = ["docker", "compose", "--project-name", project, "--env-file", str(environment_file)]
     for name in files:
-        command += ["--file", str(here / name)]
-    result = subprocess.run([*command, "--file", str(ports_file), *arguments], env=clean, text=True, capture_output=True, timeout=1500)
+        docker += ["--file", str(here / name)]
+    result = subprocess.run([*docker, "--file", str(ports_file), *arguments], env=clean, text=True, capture_output=True, timeout=1500)
     if check and result.returncode:
         raise RuntimeError(f"failed: {arguments}\n{result.stdout}{result.stderr}")
     return result
@@ -283,6 +290,8 @@ def check_operations():
     status, answer, _ = wait_for(lambda: (lambda one: one if one[0] == 503 else None)(
         request("/functions/v1/readyz", status=None)), "not ready without Postgres")
     expect(answer["checks"]["database"] == "unavailable", f"readiness: {answer}")
+    # Alive all the same: an outage of the database is no reason to restart it.
+    request("/functions/v1/healthz")
     compose("start", "postgres")
     wait_for(lambda: request("/functions/v1/readyz", status=None)[0] == 200, "ready with Postgres")
     wait_for(lambda: request("/functions/v1/hook", b"", key=None, status=None)[0] == 200, "functions with Postgres")
@@ -328,11 +337,16 @@ try:
     configure()
     up()
     step("the stack is ready")
-    check_callers()
-    check_deploy_key()
-    check_background()
-    check_operations()
-    print("Edge functions work with the real services as documented", flush=True)
+    if command:
+        subprocess.run(command, check=True, env=clean | {
+            "URL": f"http://127.0.0.1:{port}", "ANON_KEY": settings["ANON_KEY"], "SERVICE_ROLE_KEY": settings["SERVICE_ROLE_KEY"],
+            "FUNCTIONS_CONTAINER": compose("ps", "--quiet", "functions")})
+    else:
+        check_callers()
+        check_deploy_key()
+        check_background()
+        check_operations()
+        print("Edge functions work with the real services as documented", flush=True)
 except BaseException:
     # The settings are disposable. The logs of the services never hold them.
     print(run("ps", "--all", check=False).stdout, flush=True)
